@@ -6,13 +6,12 @@ import { PoseHistory, relativeTime, HISTORY_LIMIT } from './history.js';
 import { CroquisSession, CROQUIS_SECONDS, CROQUIS_COUNTS } from './croquis.js';
 import { PROP_TYPES } from './props.js';
 import { CroquisScenes, STATUES, SOLIDS } from './croquisScenes.js';
-import { Outfit, OUTFIT_TOPS, OUTFIT_BOTTOMS, OUTFIT_HAIRS } from './outfit.js';
 import { LightBall } from './lightBall.js';
 import { poseThumbSVG, thumbFromViewer } from './poseThumbs.js';
 import { REGIONS } from './anatomy.js';
 import * as THREE from 'three';
 
-export const BUILD = '2026-11-14a';
+export const BUILD = '2026-11-15a';
 
 const SAMPLE_URL = 'https://cdn.jsdelivr.net/gh/mrdoob/three.js@r169/examples/models/gltf/Xbot.glb';
 const SETTINGS_KEY = 'posit.settings.v1';
@@ -61,7 +60,6 @@ function loadSettings() {
       guidePersp: !!s.guidePersp,
       drawMode: ['normal', 'value', 'silhouette'].includes(s.drawMode) ? s.drawMode : 'normal',
       drawSteps: [2, 3, 4].includes(s.drawSteps) ? s.drawSteps : 3,
-      outfit: s.outfit && typeof s.outfit === 'object' ? { top: s.outfit.top || 'none', bottom: s.outfit.bottom || 'none', hair: s.outfit.hair || 'none' } : { top: 'none', bottom: 'none', hair: 'none' },
       drawBias: Number.isFinite(s.drawBias) ? Math.max(-0.3, Math.min(0.3, s.drawBias)) : 0,
       musclePal: !!s.musclePal,
       rings: s.rings !== false,
@@ -86,7 +84,7 @@ function loadSettings() {
 function defaultSettings() {
   return { seconds: 30, count: 10, cqCats: [], cqModel: 'skin', cqFrame: 'full', cqWire: true, cqAngle: 'random',
     cqSide: 'random', cqBody: 'keep', cqHandShape: true, cqSubject: 'pose', cqPropMode: 'combo', cqPlasterKind: 'all', lightBall: true, sheetStage: 1,
-    cqBeep: true, cqMirror: true, cqDefV66: true, guideHeads: false, guideCenter: false, guideTilt: false, guidePersp: false, drawMode: 'normal', drawSteps: 3, drawBias: 0, outfit: { top: 'none', bottom: 'none', hair: 'none' }, musclePal: false, rings: true, wireW: 1, wireA: 0.85, shotShadow: false, shotCrop: true, pull: true, poseProps: true, wireMode: 'mesh', wireDensity: 1, dots: false, dotsUser: false };
+    cqBeep: true, cqMirror: true, cqDefV66: true, guideHeads: false, guideCenter: false, guideTilt: false, guidePersp: false, drawMode: 'normal', drawSteps: 3, drawBias: 0, musclePal: false, rings: true, wireW: 1, wireA: 0.85, shotShadow: false, shotCrop: true, pull: true, poseProps: true, wireMode: 'mesh', wireDensity: 1, dots: false, dotsUser: false };
 }
 function saveSettings() {
   try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch (e) { /* 続行 */ }
@@ -2507,31 +2505,6 @@ function buildViewChips() {
   }
 }
 
-// ---- 服と髪 ----
-const outfit = new Outfit(viewer);
-viewer.outfit = outfit;
-function buildOutfitSelects() {
-  const o = settings.outfit;
-  for (const [id, list, key] of [['outTop', OUTFIT_TOPS, 'top'], ['outBottom', OUTFIT_BOTTOMS, 'bottom'], ['outHair', OUTFIT_HAIRS, 'hair']]) {
-    buildSelect(id, list.map(x => ({ value: x.key, label: x.name })), o[key], v => {
-      settings.outfit = { ...settings.outfit, [key]: v.value };
-      saveSettings();
-      outfit.set(settings.outfit);
-    });
-  }
-}
-// 素体を読み込み終えたら着せる（読み込み直したときも）
-(function outfitWatch() {
-  const slot = viewer.slots && viewer.slots.skin;
-  const root = slot && slot.loaded ? slot.root : null;
-  if (root && root !== outfitWatch.root) {
-    outfitWatch.root = root;
-    const o = settings.outfit;
-    if (o.top !== 'none' || o.bottom !== 'none' || o.hair !== 'none') outfit.set(o);
-  }
-  requestAnimationFrame(outfitWatch);
-})();
-
 // ---- 絵の確認: 明暗の段階・シルエット ----
 const DRAW_MODES = [
   { value: 'normal', label: 'ふつう' },
@@ -3247,7 +3220,6 @@ function resetAllSettings() {
   setAnatomyMode(false);
   for (const id of ['guideHeads', 'guideCenter', 'guideTilt', 'guidePersp']) $(id).checked = false;
   applyDrawMode();
-  outfit.set(settings.outfit); buildOutfitSelects();
   // 体つき
   viewer.setBodyType('neutral');
   viewer.resetHeadRatio();
@@ -3333,7 +3305,6 @@ async function showDiagnostics() {
 buildJointList();
 buildMaterialChips();
 applyDrawMode();
-buildOutfitSelects();
 buildViewChips();
 buildSlotRows();
 buildPoseCats();

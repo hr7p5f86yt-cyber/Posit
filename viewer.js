@@ -141,7 +141,7 @@ class Slot {
 
 export class Viewer {
   /** この viewer.js の版（app.js の BUILD と同じでなければ、古いファイルが混ざっている） */
-  static BUILD = '2026-11-14a';
+  static BUILD = '2026-11-15a';
 
   constructor(canvas) {
     this.canvas = canvas;
@@ -389,8 +389,7 @@ export class Viewer {
       if (fat && !this._fatMat) {
         this._fatMat = new THREE.MeshStandardMaterial({ color: 0xe9d48c, roughness: 0.6, metalness: 0 });
       }
-      // 上の服を着せているときは、乳房も服の色に（服と髪 outfit.js）
-      const want = fat && !b.shell.visible ? this._fatMat : (this.breastCover && slot.key === 'skin' && !fat ? this.breastCover : b.shell.material);
+      const want = fat && !b.shell.visible ? this._fatMat : b.shell.material;
       for (const p of b.parts) {
         p.visible = on;
         if (p.material !== want) p.material = want;
@@ -1360,7 +1359,7 @@ export class Viewer {
       if (slot.skullGroup) slot.skullGroup.scale.setScalar(1 / hide);
 
       // 表面の変形（男性・女性）
-      for (const m of [...slot.meshes, ...slot.wireMeshes, ...(slot.clothes || [])]) {
+      for (const m of [...slot.meshes, ...slot.wireMeshes]) {
         if (m.morphTargetInfluences && m.geometry && m.geometry.userData.bodyMorph) {
           m.morphTargetInfluences[0] = bt.morph[0];
           m.morphTargetInfluences[1] = bt.morph[1];
