@@ -440,6 +440,7 @@
       <button data-pane="1">体とモデル</button>
       <button data-pane="2">ライト</button>
       <button data-pane="3">カメラ</button>
+      <button data-pane="4">パース</button>
     </div>
     <div class="pager" id="setPager">
       <section class="pane" data-name="見え方">
@@ -584,11 +585,39 @@
         <input type="checkbox" id="guideCenter"></label>
       <label class="row toggle"><span class="lbl">肩と腰の傾き</span>
         <input type="checkbox" id="guideTilt"></label>
-      <label class="row toggle"><span class="lbl">パース<span class="dim">（アイレベル・消失点・床の遠近）</span></span>
-        <input type="checkbox" id="guidePersp"></label>
       <label class="row toggle"><span class="lbl">床グリッド</span>
         <input type="checkbox" id="gridOn" checked></label>
       <button id="btnFrame" class="wide ghost">全体を表示</button>
+      </section>
+      <section class="pane" data-name="パース">
+      <label class="row toggle first"><span class="lbl">パースの補助線を出す</span>
+        <input type="checkbox" id="guidePersp"></label>
+      <div class="sub">透視の種類</div>
+      <div class="scroller" id="perspTypeChips"></div>
+      <p class="hint tiny" id="perspTypeHint"></p>
+      <div class="sub">向きの基準</div>
+      <div class="scroller" id="perspBasisChips"></div>
+      <label class="row" id="perspYawRow"><span class="lbl">角度<span class="dim">（人形の前から）</span></span>
+        <input type="range" id="perspYaw" min="-90" max="90" step="1" value="0"><output id="outPerspYaw">0°</output></label>
+      <div class="sub">アイレベル（目の高さ）</div>
+      <label class="row toggle"><span class="lbl">アイレベルの線</span>
+        <input type="checkbox" id="perspHorizon"></label>
+      <label class="row"><span class="lbl">カメラの高さ</span>
+        <input type="range" id="perspEyeH" min="0.05" max="3" step="0.01" value="1.5"><output id="outPerspEyeH">1.50m</output></label>
+      <div class="scroller" id="perspEyeChips"></div>
+      <div class="sub">床の格子</div>
+      <label class="row toggle"><span class="lbl">床の遠近の格子</span>
+        <input type="checkbox" id="perspGrid"></label>
+      <div class="scroller" id="perspStepChips"></div>
+      <div class="scroller" id="perspRangeChips"></div>
+      <div class="sub">そのほか</div>
+      <label class="row toggle"><span class="lbl">人形を囲む箱から消失点への線</span>
+        <input type="checkbox" id="perspRays"></label>
+      <label class="row toggle"><span class="lbl">消失点の印と名前</span>
+        <input type="checkbox" id="perspMarks"></label>
+      <label class="row"><span class="lbl">線の濃さ</span>
+        <input type="range" id="perspAlpha" min="0.2" max="1" step="0.05" value="1"><output id="outPerspAlpha">100%</output></label>
+      <p class="hint tiny">消失点が画面の外にあるときは、画面の縁に三角でその向きを出します。レンズ（広角・望遠）は「カメラ」で変えられます（広角ほど遠近が強くなります）</p>
       </section>
     </div>
     <div class="dots" id="setDots"></div>

@@ -11,7 +11,7 @@ import { poseThumbSVG, thumbFromViewer } from './poseThumbs.js';
 import { REGIONS } from './anatomy.js';
 import * as THREE from 'three';
 
-export const BUILD = '2026-11-15a';
+export const BUILD = '2026-11-15b';
 
 const SAMPLE_URL = 'https://cdn.jsdelivr.net/gh/mrdoob/three.js@r169/examples/models/gltf/Xbot.glb';
 const SETTINGS_KEY = 'posit.settings.v1';
@@ -58,6 +58,7 @@ function loadSettings() {
       guideCenter: !!s.guideCenter,
       guideTilt: !!s.guideTilt,
       guidePersp: !!s.guidePersp,
+      persp: cleanPersp(s.persp),
       drawMode: ['normal', 'value', 'silhouette'].includes(s.drawMode) ? s.drawMode : 'normal',
       drawSteps: [2, 3, 4].includes(s.drawSteps) ? s.drawSteps : 3,
       drawBias: Number.isFinite(s.drawBias) ? Math.max(-0.3, Math.min(0.3, s.drawBias)) : 0,
@@ -84,7 +85,7 @@ function loadSettings() {
 function defaultSettings() {
   return { seconds: 30, count: 10, cqCats: [], cqModel: 'skin', cqFrame: 'full', cqWire: true, cqAngle: 'random',
     cqSide: 'random', cqBody: 'keep', cqHandShape: true, cqSubject: 'pose', cqPropMode: 'combo', cqPlasterKind: 'all', lightBall: true, sheetStage: 1,
-    cqBeep: true, cqMirror: true, cqDefV66: true, guideHeads: false, guideCenter: false, guideTilt: false, guidePersp: false, drawMode: 'normal', drawSteps: 3, drawBias: 0, musclePal: false, rings: true, wireW: 1, wireA: 0.85, shotShadow: false, shotCrop: true, pull: true, poseProps: true, wireMode: 'mesh', wireDensity: 1, dots: false, dotsUser: false };
+    cqBeep: true, cqMirror: true, cqDefV66: true, guideHeads: false, guideCenter: false, guideTilt: false, guidePersp: false, persp: cleanPersp(null), drawMode: 'normal', drawSteps: 3, drawBias: 0, musclePal: false, rings: true, wireW: 1, wireA: 0.85, shotShadow: false, shotCrop: true, pull: true, poseProps: true, wireMode: 'mesh', wireDensity: 1, dots: false, dotsUser: false };
 }
 function saveSettings() {
   try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch (e) { /* 続行 */ }
@@ -2754,6 +2755,66 @@ for (const b of document.querySelectorAll('#anatKind button')) {
 //   正中線   … 腰〜胸〜首〜頭をつなぐ体の中心の線（ポーズに付いてくる）
 //   肩と腰の傾き … 左右の肩・左右の股関節を結んだ線を左右へ延ばす
 
+// パースの設定（設定 → パース）
+function cleanPersp(p) {
+  p = p && typeof p === 'object' ? p : {};
+  const pick = (v, list, d) => (list.includes(v) ? v : d);
+  return {
+    type: pick(p.type, ['auto', '1', '2', '3'], 'auto'),
+    basis: pick(p.basis, ['doll', 'camera', 'angle'], 'doll'),
+    yaw: Number.isFinite(p.yaw) ? Math.max(-90, Math.min(90, p.yaw)) : 0,
+    horizon: p.horizon !== false,
+    grid: p.grid !== false,
+    step: pick(p.step, [0.25, 0.5, 1], 0.5),
+    range: pick(p.range, [2, 3, 5, 8], 3),
+    rays: p.rays !== false,
+    marks: p.marks !== false,
+    alpha: Number.isFinite(p.alpha) ? Math.max(0.2, Math.min(1, p.alpha)) : 1,
+  };
+}
+const PERSP_TYPES = [{ value: 'auto', label: '自動' }, { value: '1', label: '1点透視' }, { value: '2', label: '2点透視' }, { value: '3', label: '3点透視' }];
+const PERSP_TYPE_HINT = {
+  auto: '2点透視。見上げ・見下ろしが 15° 以上のときは、上下の消失点も出します（3点透視）',
+  '1': '奥行きの向きを画面の奥に合わせ、横の線は画面と平行にします（消失点は奥の 1 つ）。向きの基準は使いません',
+  '2': '横の 2 つの消失点だけを出します（縦の線はまっすぐ）',
+  '3': '横の 2 つに加えて、上か下の消失点も出します（カメラが水平のときは出ません）',
+};
+const PERSP_BASES = [{ value: 'doll', label: '人形の向き' }, { value: 'camera', label: '画面に合わせる' }, { value: 'angle', label: '角度で決める' }];
+const EYE_PRESETS = [{ value: 0.3, label: 'あおり（30cm）' }, { value: 1.0, label: '座った目（1m）' }, { value: 1.55, label: '立った目（1.55m）' }, { value: 2.5, label: '見下ろし（2.5m）' }];
+function buildPerspPane() {
+  const P = settings.persp;
+  const save = () => { saveSettings(); buildPerspPane(); };
+  $('guidePersp').checked = settings.guidePersp;
+  buildChips('perspTypeChips', PERSP_TYPES, o => o.value === P.type, o => { P.type = o.value; save(); });
+  $('perspTypeHint').textContent = PERSP_TYPE_HINT[P.type];
+  buildChips('perspBasisChips', PERSP_BASES, o => o.value === P.basis, o => { P.basis = o.value; save(); });
+  $('perspYawRow').hidden = P.basis !== 'angle';
+  $('perspYaw').value = P.yaw; $('outPerspYaw').textContent = `${P.yaw}°`;
+  $('perspHorizon').checked = P.horizon;
+  $('perspGrid').checked = P.grid;
+  buildChips('perspStepChips', [0.25, 0.5, 1].map(v => ({ value: v, label: `${v * 100}cm ごと` })), o => o.value === P.step, o => { P.step = o.value; save(); });
+  buildChips('perspRangeChips', [2, 3, 5, 8].map(v => ({ value: v, label: `まわり ${v}m` })), o => o.value === P.range, o => { P.range = o.value; save(); });
+  $('perspRays').checked = P.rays;
+  $('perspMarks').checked = P.marks;
+  $('perspAlpha').value = P.alpha; $('outPerspAlpha').textContent = `${Math.round(P.alpha * 100)}%`;
+  buildChips('perspEyeChips', EYE_PRESETS, () => false, o => setEyeHeight(o.value));
+}
+/** カメラの高さ（= アイレベル）を変える。見ている所はそのまま */
+function setEyeHeight(h) {
+  const cam = viewer.camera;
+  cam.position.y = h;
+  viewer.controls.update();
+  $('perspEyeH').value = h;
+  $('outPerspEyeH').textContent = `${h.toFixed(2)}m`;
+  if (!settings.guidePersp) { settings.guidePersp = true; saveSettings(); $('guidePersp').checked = true; }
+}
+$('perspYaw').addEventListener('input', e => { settings.persp.yaw = parseInt(e.target.value, 10) || 0; $('outPerspYaw').textContent = `${settings.persp.yaw}°`; saveSettings(); });
+$('perspAlpha').addEventListener('input', e => { settings.persp.alpha = parseFloat(e.target.value) || 1; $('outPerspAlpha').textContent = `${Math.round(settings.persp.alpha * 100)}%`; saveSettings(); });
+$('perspEyeH').addEventListener('input', e => setEyeHeight(parseFloat(e.target.value) || 1.5));
+for (const [id, key] of [['perspHorizon', 'horizon'], ['perspGrid', 'grid'], ['perspRays', 'rays'], ['perspMarks', 'marks']]) {
+  $(id).addEventListener('change', e => { settings.persp[key] = e.target.checked; saveSettings(); });
+}
+
 // ---- パースの補助線: アイレベル（目の高さ）・消失点・床の遠近の格子 ----
 //   人形の向き（腰の前と横）にそろえた 2 点透視。見上げ・見下ろしが強いときは、上下の消失点（3 点目）も出す
 function drawPerspective(g, cam, rect, hips, p) {
@@ -2774,29 +2835,43 @@ function drawPerspective(g, cam, rect, hips, p) {
     if (dc.z > -1e-3) return null;
     return toScr(cam.position.clone().addScaledVector(d, 1e5));
   };
-  // 人形の向き（水平）
-  const q = p.boneMap.hips.getWorldQuaternion(new THREE.Quaternion());
-  const fz = new THREE.Vector3(0, 0, 1).applyQuaternion(q); fz.y = 0;
-  if (fz.lengthSq() < 1e-6) fz.set(0, 0, 1);
-  fz.normalize();
+  const PS = settings.persp, A = PS.alpha;
+  const rgba = (r, gg, b, a) => `rgba(${r},${gg},${b},${(a * A).toFixed(3)})`;
+  // 基準の向き（水平）: 人形の向き・画面（カメラ）・人形の前から決めた角度。1 点透視は画面に合わせる
+  const camFw = new THREE.Vector3(); cam.getWorldDirection(camFw); camFw.y = 0;
+  if (camFw.lengthSq() < 1e-6) camFw.set(0, 0, -1);
+  camFw.normalize();
+  let fz;
+  if (PS.type === '1' || PS.basis === 'camera') fz = camFw.clone().negate();
+  else {
+    const q = p.boneMap.hips.getWorldQuaternion(new THREE.Quaternion());
+    fz = new THREE.Vector3(0, 0, 1).applyQuaternion(q); fz.y = 0;
+    if (fz.lengthSq() < 1e-6) fz.set(0, 0, 1);
+    fz.normalize();
+    if (PS.basis === 'angle') fz.applyAxisAngle(new THREE.Vector3(0, 1, 0), PS.yaw * Math.PI / 180);
+  }
   const fx = new THREE.Vector3(fz.z, 0, -fz.x);
-  // 床の格子（50cm ごと、人形のまわり ±3m）
+  // 床の格子
   g.setLineDash([]);
   g.lineWidth = 1;
-  g.strokeStyle = 'rgba(120,200,255,0.28)';
-  const O = new THREE.Vector3(hips.x, 0, hips.z), R = 3, step = 0.5;
-  g.beginPath();
-  for (let k = -R; k <= R + 1e-6; k += step) {
-    for (const [u, v] of [[fx, fz], [fz, fx]]) {
-      const a = O.clone().addScaledVector(u, k).addScaledVector(v, -R), b = O.clone().addScaledVector(u, k).addScaledVector(v, R);
-      const sg = seg(a, b);
-      if (sg) { g.moveTo(sg[0].x, sg[0].y); g.lineTo(sg[1].x, sg[1].y); }
+  const O = new THREE.Vector3(hips.x, 0, hips.z), R = PS.range, step = PS.step;
+  if (PS.grid) {
+    g.strokeStyle = rgba(120, 200, 255, 0.3);
+    g.beginPath();
+    const n = Math.round(R / step);
+    for (let i = -n; i <= n; i++) {
+      const k = i * step;
+      for (const [u, v] of [[fx, fz], [fz, fx]]) {
+        const a = O.clone().addScaledVector(u, k).addScaledVector(v, -R), b = O.clone().addScaledVector(u, k).addScaledVector(v, R);
+        const sg = seg(a, b);
+        if (sg) { g.moveTo(sg[0].x, sg[0].y); g.lineTo(sg[1].x, sg[1].y); }
+      }
     }
+    g.stroke();
   }
-  g.stroke();
   // アイレベル（カメラの高さの水平面が遠くで見える線）
   const fw = new THREE.Vector3(); cam.getWorldDirection(fw); fw.y = 0;
-  if (fw.lengthSq() > 1e-6) {
+  if (PS.horizon && fw.lengthSq() > 1e-6) {
     fw.normalize();
     const side = new THREE.Vector3(fw.z, 0, -fw.x);
     const a = toScr(cam.position.clone().addScaledVector(fw, 1e4).addScaledVector(side, 1e4));
@@ -2804,16 +2879,16 @@ function drawPerspective(g, cam, rect, hips, p) {
     const dx = b.x - a.x, dy = b.y - a.y, L = Math.hypot(dx, dy) || 1;
     const W = rect.width * 3;
     const m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-    g.strokeStyle = 'rgba(255,170,60,0.95)'; g.lineWidth = 1.6;
+    g.strokeStyle = rgba(255, 170, 60, 0.95); g.lineWidth = 1.6;
     g.beginPath(); g.moveTo(m.x - dx / L * W, m.y - dy / L * W); g.lineTo(m.x + dx / L * W, m.y + dy / L * W); g.stroke();
     g.font = '600 12px -apple-system, sans-serif';
-    g.fillStyle = 'rgba(255,170,60,0.95)';
+    g.fillStyle = rgba(255, 170, 60, 0.95);
     const lx = rect.left + 12, ly = m.y + (lx - m.x) * dy / (dx || 1e-6);
-    if (ly > rect.top + 14 && ly < rect.bottom - 4) g.fillText('アイレベル', lx, ly - 6);
+    if (ly > rect.top + 14 && ly < rect.bottom - 4) g.fillText(`アイレベル ${cam.position.y.toFixed(2)}m`, lx, ly - 6);
   }
   // 消失点（人形の前後・左右の向き。画面の外でも、近ければ縁に矢印で知らせる）
   const mark = (pt, label, col) => {
-    if (!pt) return;
+    if (!pt || !PS.marks) return;
     const inX = pt.x > rect.left - 2 && pt.x < rect.right + 2, inY = pt.y > rect.top - 2 && pt.y < rect.bottom + 2;
     g.fillStyle = col; g.strokeStyle = col;
     if (inX && inY) {
@@ -2837,26 +2912,36 @@ function drawPerspective(g, cam, rect, hips, p) {
   const box = [];
   const hw = 0.3, top = (viewer.visibleHeadHeight() * (viewer.headRatio || viewer.baseHeadRatio || 7.5));
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) for (const y of [0, top]) box.push(O.clone().addScaledVector(fx, sx * hw).addScaledVector(fz, sz * hw).setY(y));
-  g.strokeStyle = 'rgba(255,170,60,0.35)'; g.lineWidth = 1; g.setLineDash([4, 5]);
-  for (const [d, col] of [[fx, 'rgba(255,170,60,0.95)'], [fx.clone().negate(), 'rgba(255,170,60,0.95)'], [fz, 'rgba(255,120,200,0.95)'], [fz.clone().negate(), 'rgba(255,120,200,0.95)']]) {
-    const v = vp(d);
-    if (!v) continue;
-    for (const c of box) {
-      const sg = seg(c, c.clone().addScaledVector(d, 40));
-      if (sg) { g.beginPath(); g.moveTo(sg[0].x, sg[0].y); g.lineTo(sg[1].x, sg[1].y); g.stroke(); }
-    }
-  }
-  g.setLineDash([]);
-  mark(vp(fx), '消失点（横）', 'rgba(255,170,60,0.95)');
-  mark(vp(fx.clone().negate()), '消失点（横）', 'rgba(255,170,60,0.95)');
-  mark(vp(fz), '消失点（前）', 'rgba(255,120,200,0.95)');
-  mark(vp(fz.clone().negate()), '消失点（後ろ）', 'rgba(255,120,200,0.95)');
-  // 見上げ・見下ろしが強いとき（15° 以上）は、上下の消失点も
+  const one = PS.type === '1';
+  // 1 点透視: 横（fx）は画面と平行なので消失点なし。奥（fz）の向きだけ
+  const dirs = one ? [[fz, rgba(255, 120, 200, 0.95)], [fz.clone().negate(), rgba(255, 120, 200, 0.95)]]
+    : [[fx, rgba(255, 170, 60, 0.95)], [fx.clone().negate(), rgba(255, 170, 60, 0.95)], [fz, rgba(255, 120, 200, 0.95)], [fz.clone().negate(), rgba(255, 120, 200, 0.95)]];
+  // 上下の消失点を出すか（自動: 15° 以上傾いたとき / 3 点: いつも / 1・2 点: 出さない）
   const el = Math.asin(Math.max(-1, Math.min(1, -fwdY(cam))));
-  if (Math.abs(el) > 15 * Math.PI / 180) {
-    const d = new THREE.Vector3(0, el > 0 ? 1 : -1, 0);
-    mark(vp(d), el > 0 ? '消失点（上）' : '消失点（下）', 'rgba(140,230,140,0.95)');
+  const vert = PS.type === '3' ? Math.abs(el) > 0.5 * Math.PI / 180 : PS.type === 'auto' ? Math.abs(el) > 15 * Math.PI / 180 : false;
+  const vdir = new THREE.Vector3(0, el > 0 ? 1 : -1, 0);
+  if (PS.rays) {
+    g.strokeStyle = rgba(255, 170, 60, 0.35); g.lineWidth = 1; g.setLineDash([4, 5]);
+    for (const [d] of [...dirs, ...(vert ? [[vdir]] : [])]) {
+      const v = vp(d);
+      if (!v) continue;
+      for (const c of box) {
+        const sg = seg(c, c.clone().addScaledVector(d, 40));
+        if (sg) { g.beginPath(); g.moveTo(sg[0].x, sg[0].y); g.lineTo(sg[1].x, sg[1].y); g.stroke(); }
+      }
+    }
+    g.setLineDash([]);
   }
+  if (!one) {
+    mark(vp(fx), '消失点（横）', rgba(255, 170, 60, 0.95));
+    mark(vp(fx.clone().negate()), '消失点（横）', rgba(255, 170, 60, 0.95));
+  }
+  mark(vp(fz), '消失点（奥）', rgba(255, 120, 200, 0.95));
+  mark(vp(fz.clone().negate()), '消失点（奥）', rgba(255, 120, 200, 0.95));
+  if (vert) mark(vp(vdir), el > 0 ? '消失点（上）' : '消失点（下）', rgba(140, 230, 140, 0.95));
+  // カメラの高さの表示を合わせる（パースの設定を開いているとき）
+  const eh = $('perspEyeH');
+  if (eh && document.activeElement !== eh) { eh.value = cam.position.y; $('outPerspEyeH').textContent = `${cam.position.y.toFixed(2)}m`; }
 }
 function fwdY(cam) { const d = new THREE.Vector3(); cam.getWorldDirection(d); return -d.y; }
 
@@ -2955,6 +3040,7 @@ function drawGuides() {
   else if (!$('guides').hidden) $('guides').hidden = true;
 })();
 for (const id of ['guideHeads', 'guideCenter', 'guideTilt', 'guidePersp']) {
+  if (!$(id)) continue;
   $(id).checked = settings[id];
   $(id).addEventListener('change', e => { settings[id] = e.target.checked; saveSettings(); drawGuides(); });
 }
@@ -3219,6 +3305,7 @@ function resetAllSettings() {
   setSheetStage(0);
   setAnatomyMode(false);
   for (const id of ['guideHeads', 'guideCenter', 'guideTilt', 'guidePersp']) $(id).checked = false;
+  buildPerspPane();
   applyDrawMode();
   // 体つき
   viewer.setBodyType('neutral');
@@ -3305,6 +3392,7 @@ async function showDiagnostics() {
 buildJointList();
 buildMaterialChips();
 applyDrawMode();
+buildPerspPane();
 buildViewChips();
 buildSlotRows();
 buildPoseCats();

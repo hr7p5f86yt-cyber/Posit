@@ -141,6 +141,7 @@ body.collapsed #grip { padding: 6px 0 2px; }
   font-size: 14px; color: var(--muted);
 }
 .seg button.on { background: var(--accent); color: var(--accent-ink); font-weight: 700; }
+#setSeg button { white-space: nowrap; font-size: 13px; padding-left: 2px; padding-right: 2px; letter-spacing: -0.02em; }
 
 .scroller {
   display: flex; gap: 8px; overflow-x: auto; -webkit-overflow-scrolling: touch;
