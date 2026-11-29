@@ -92,7 +92,7 @@ export function genHand(o = {}) {
     m = blend(shapeOf(a).spec, shapeOf(b).spec, t);
     name = `${shapeOf(t < 0.5 ? a : b).name}に近い形`;
   } else {
-    const pool = HAND_SHAPES.filter(h => h.id !== 'flat' && h.id !== o.last);
+    const pool = HAND_SHAPES.filter(h => h.id !== 'flat' && h.id !== 'pencil' && h.id !== o.last);
     const h = pick(pool);
     m = parseFingerSpec(h.spec);
     name = h.name;

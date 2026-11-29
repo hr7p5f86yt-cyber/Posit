@@ -15,6 +15,8 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+// 鉛筆の持ち方: ペン先をつまむ所からどれだけ出すか・付け根の間でペンが寝る所（人差し指の付け根から親指の側・手のひらの側へ）
+const PEN_TIP_OUT = 0.026, PEN_REST_A = -0.026, PEN_REST_R = 0.013, PEN_REST_P = 0.007;
 // 棒を握る所: 手首から指の付け根までの長さに対する割合（指の向き）と、手のひらからの深さ（m）
 let GRIP_A = 0.55, GRIP_P = 0.02;
 export function setGripPoint(a, p) { GRIP_A = a; GRIP_P = p; }
@@ -97,7 +99,8 @@ const HANDLES = {
   // 盾: 裏の取っ手を握り、盾（+z）を手の甲の側へ
   shield: { k: 'rod', c: [0, 0, -0.06], ax: 'y', face: [0, 0, -1], shape: 'grip' },
   phone: { k: 'palm', c: [0, 0, -0.004], n: [0, 0, -1], along: [0, 1, 0], shape: 'press' },
-  pen: { k: 'rod', c: [0, -0.02, 0], ax: 'y', shape: 'grip' },
+  // pen: 鉛筆の持ち方（親指と人差し指の腹でつまみ、中指の先の横に載せ、親指と人差し指の付け根の間に寝かせる）
+  pen: { k: 'pen', shape: 'pencil' },
 };
 const AXV = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] };
 
@@ -1190,6 +1193,22 @@ export class Props {
     if (!it.grounded && !it.grips.length && !this._surface) {
       const H = HANDLES[it.type] || HANDLES.stick;
       const sc = it.group.scale;
+      if (H.k === 'pen') {
+        // 先に手の形を鉛筆の持ち方にしてから、指先の位置でペンの向きと場所を決める
+        if (!keepShape && this.onHandShape) this.onHandShape(side, H.shape);
+        v.scene.updateMatrixWorld(true);
+        const g = this._penLine(slot, side);
+        if (!g) return false;
+        const q = new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), g.dir);
+        it.group.quaternion.copy(q);
+        // ペンの先（小物の座標で +y の 0.09）を、つまむ所から少し先へ
+        const tipLocal = 0.09 * sc.y;
+        it.group.position.copy(g.grip).addScaledVector(g.dir, PEN_TIP_OUT - tipLocal);
+        it.group.updateWorldMatrix(true, true);
+        it.grips.push({ key, doll: this.liveDoll(), rel: this._propRT(it).invert().multiply(this._limbRT(key)) });
+        this.onChange();
+        return true;
+      }
       if (H.k === 'rod') {
         // 握る軸を親指の側へ（down: 指の向きへ / face: 手のひらの向きへ）。握る所を握りこぶしの中へ
         const Q = f.origin.clone().addScaledVector(f.along, L * GRIP_A).addScaledVector(f.palmar, GRIP_P + (H.off || 0) * Math.max(sc.x, sc.z));
@@ -1279,6 +1298,33 @@ export class Props {
     it.grips.push({ key, doll: this.liveDoll(), rel: this._propRT(it).invert().multiply(this._limbRT(key)) });
     this.onChange();
     return true;
+  }
+
+  /**
+   * 鉛筆の持ち方でのペンの線: grip = 親指の腹と人差し指の腹の間（中指の先の横へ少し寄せる）、
+   * rest = 親指と人差し指の間の水かき（人差し指の付け根より少し手首寄り。ペンが寝る所）。dir = rest → grip（ペン先の向き）
+   */
+  _penLine(slot, side) {
+    const v = this.v, f = v._handFrame(slot, side), fg = slot.fingers && slot.fingers[side];
+    if (!f || !fg || !fg.thumb || !fg.index || !fg.middle) return null;
+    const P = b => b.getWorldPosition(V());
+    // 指の先: いちばん先の骨から、ひとつ手前の骨と同じ向きへ、その長さの 0.8 倍
+    const tip = name => {
+      const s = fg[name], a = s[3] || s[2], b = s[3] ? s[2] : s[1];
+      if (!a || !b) return null;
+      const pa = P(a);
+      return pa.clone().addScaledVector(pa.clone().sub(P(b)), 0.8);
+    };
+    const tT = tip('thumb'), tI = tip('index'), tM = tip('middle');
+    if (!tT || !tI || !tM) return null;
+    // 指の腹（手のひらの側）に寄せる
+    const pad = p => p.clone().addScaledVector(f.palmar, 0.004);
+    const grip = pad(tT).add(pad(tI)).multiplyScalar(0.5).lerp(tM, 0.18);
+    const rest = P(fg.index[1]).addScaledVector(f.along, PEN_REST_A).addScaledVector(f.radial, PEN_REST_R).addScaledVector(f.palmar, PEN_REST_P);
+    const dir = grip.clone().sub(rest);
+    if (dir.lengthSq() < 1e-8) return null;
+    dir.normalize();
+    return { grip, rest, dir, tT, tI, tM };
   }
 
   /** 足の裏を、小物の上の面（いちばん近い所）に平らに置く */

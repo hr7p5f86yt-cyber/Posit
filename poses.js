@@ -147,6 +147,8 @@ export const POSE_PRESETS = [
   { id: 'chairStraddle', name: '椅子に逆向きにまたがる', category: 'prop', seat: false, lift: 0, spec: 'spine:12,0,0 chest:12,0,0 neck:-2,0,0 head:-16,0,0 upperArmL:-91,-84,9 upperArmR:-97,85,-9 forearmL:-100,34,0 forearmR:-105,-14,0 handL:9,-56,3 handR:14,30,0 thighL:-90,-12,37 thighR:-90,12,-37 shinL:112,0,0 shinR:112,0,0 footL:-22,-7,-12 footR:-22,7,12' },
   { id: 'chairBackHand', name: '椅子の背に手をかけて立つ', category: 'prop', seat: false, lift: 0, spec: 'hips:0,6,4 spine:0,-2,-3 chest:0,-3,-4 neck:0,-10,6 upperArmL:57,-1,24 upperArmR:24,-7,-18 forearmL:-111,-11,0 forearmR:-52,65,0 handL:5,33,15 handR:-38,23,-45 thighL:-4,0,-8 thighR:-23,-1,-10 shinL:5,0,0 shinR:36,0,0 footL:-1,8,4 footR:-12,-11,5' },
   { id: 'deskChin', name: '机で頬杖をつく', category: 'prop', seat: false, lift: 0, spec: 'spine:16,0,0 chest:20,0,0 neck:-15,0,-21 head:-16,0,0 upperArmL:-92,-69,11 upperArmR:-88,54,2 forearmL:-63,-43,0 forearmR:-138,3,0 handL:13,8,3 handR:59,-97,-45 thighL:-90,0,6 thighR:-90,0,-6 shinL:90,0,0 shinR:90,0,0' },
+  { id: 'deskWrite', name: '机でペンを持って書く', category: 'prop', seat: false, lift: 0, spec: 'spine:16,0,0 chest:18,0,0 neck:12,0,0 head:14,0,0 upperArmL:-26,-11,20 upperArmR:-36,17,-12 forearmL:-99,-40,0 forearmR:-103,20,0 handL:-5,-33,0 handR:35,-4,9 thighL:-90,0,6 thighR:-90,0,-6 shinL:90,0,0 shinR:90,0,0' },
+  { id: 'sketchStand', name: '立ってスケッチする', category: 'prop', seat: false, lift: 0, spec: 'hips:0,6,4 spine:0,-2,-3 chest:4,-3,-4 neck:24,0,0 head:16,0,0 upperArmL:-15,-18,10 upperArmR:-25,22,-3 forearmL:-84,80,0 forearmR:-104,25,0 handL:16,40,-13 handR:59,2,28 thighL:-4,0,-8 thighR:-23,-1,-10 shinL:5,0,0 shinR:36,0,0 footL:-1,8,4 footR:-12,-11,5' },
   { id: 'ballOverhead', name: 'ボールを頭上に構える（スローイン）', category: 'prop', seat: false, lift: 0, spec: 'spine:-8,0,0 chest:-10,0,0 neck:10,0,0 head:8,0,0 upperArmL:-38,27,166 upperArmR:-38,-27,-166 forearmL:-63,100,0 forearmR:-63,-100,0 handL:40,52,-35 handR:40,-52,35 thighL:-21,-1,2 thighR:1,0,-2 shinL:10,0,0 shinR:26,0,0 footL:12,5,-2 footR:-3,-9,6' },
   { id: 'wallSit', name: '壁にもたれて床に座る', category: 'prop', seat: false, lift: 0, spec: 'spine:-4,0,0 chest:4,0,0 neck:3,0,0 upperArmL:-38,-19,1 upperArmR:-35,19,-3 forearmL:-74,18,0 forearmR:-84,-13,0 handL:70,-21,0 handR:76,19,5 thighL:-143,-14,-4 thighR:-147,9,3 shinL:113,0,0 shinR:120,0,0 footL:32,5,-11 footR:28,-6,7' },
   { id: 'tieShoe', name: '靴ひもを結ぶ', category: 'daily', seat: false, lift: 0, spec: 'spine:34,0,0 chest:30,0,0 neck:34,-8,-19 upperArmL:-85,59,-13 upperArmR:-82,85,-10 forearmL:7,-82,0 forearmR:-17,-17,0 handL:-54,-77,20 handR:-36,31,-45 thighL:-16,3,7 thighR:-100,0,-5 shinL:101,0,0 shinR:113,0,0 footL:-40,-7,-2 footR:-13,-1,-1' },
@@ -304,6 +306,8 @@ export const POSE_HANDS = {
   chairStraddle: ['relaxed', 'relaxed'],
   chairBackHand: ['relaxed', 'relaxed'],
   deskChin: ['relaxed', 'fist'],
+  deskWrite: ['press', 'pencil'],
+  sketchStand: ['press', 'pencil'],
   ballOverhead: ['hold', 'hold'],
   wallSit: ['relaxed', 'relaxed'],
   tieShoe: ['pinch', 'pinch'],
@@ -389,6 +393,9 @@ export const HAND_SHAPES = [
   { id: 'three', name: '3', spec: 'index1:0,0,10 middle1:0,0,0 ring1:0,0,-8 pinky1:-88,0,6 pinky2:-100,0,0 pinky3:-65,0,0 thumb1:-50,0,30 thumb2:-70,0,0 thumb3:20,0,0' },
   { id: 'four', name: '4', spec: 'index1:0,0,12 middle1:0,0,1 ring1:0,0,-9 pinky1:0,0,-18 thumb1:-25,0,10 thumb2:-70,0,0 thumb3:-70,0,0' },
   { id: 'rock', name: 'ロック', spec: 'index1:0,0,8 middle1:-88,0,0 middle2:-100,0,0 middle3:-65,0,0 ring1:-88,0,3 ring2:-100,0,0 ring3:-65,0,0 pinky1:0,0,-14 thumb1:-25,0,35 thumb2:-50,0,0 thumb3:-60,0,0' },
+  // 鉛筆の持ち方（3 本の指で持つ）: 親指と人差し指の腹でつまみ、中指の先の横で支え、ペンは親指と人差し指の間の水かきに寝かせる。薬指・小指は軽く握る
+  // （指先の位置を、ペンの線に合うように数値で探して決めた）
+  { id: 'pencil', name: '鉛筆を持つ', spec: 'index1:-25,0,-6 index2:-37,0,0 index3:-8,0,0 middle1:-30,0,-3 middle2:-57,0,0 middle3:-25,0,0 ring1:-62,0,3 ring2:-75,0,0 ring3:-45,0,0 pinky1:-68,0,6 pinky2:-75,0,0 pinky3:-45,0,0 thumb1:-22,-21,6 thumb2:-14,0,0 thumb3:-15,0,0' },
   { id: 'phone', name: '電話', spec: 'index1:-88,0,-3 index2:-100,0,0 index3:-65,0,0 middle1:-88,0,0 middle2:-100,0,0 middle3:-65,0,0 ring1:-88,0,3 ring2:-100,0,0 ring3:-65,0,0 pinky1:0,0,-18 thumb1:60,0,-30 thumb2:10,0,0 thumb3:0,0,0' },
 ];
 
@@ -453,6 +460,8 @@ export const POSE_PROPS = {
   chairStraddle: [{ type: 'chair', seat: true, yaw: 180 }],
   chairBackHand: [{ type: 'chair', backTop: 'handR', yaw: -90, grips: ['handR'] }],
   deskChin: [{ type: 'chair', seat: true }, { type: 'table', under: ['elbowR', 'elbowL'], shift: [0, 0.14] }],
+  deskWrite: [{ type: 'chair', seat: true }, { type: 'table', under: ['elbowR', 'elbowL'], shift: [0, 0.14] }, { type: 'pen', grips: ['handR'] }],
+  sketchStand: [{ type: 'book', grips: ['handL'] }, { type: 'pen', grips: ['handR'] }],
   ballOverhead: [{ type: 'ball', grips: ['handR', 'handL'] }],
   wallSit: [{ type: 'wall', back: true }],
   stoolPerch: [{ type: 'stool', seat: true, shift: [0, -0.06] }],
