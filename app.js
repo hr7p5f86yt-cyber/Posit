@@ -6,12 +6,13 @@ import { PoseHistory, relativeTime, HISTORY_LIMIT } from './history.js';
 import { CroquisSession, CROQUIS_SECONDS, CROQUIS_COUNTS } from './croquis.js';
 import { PROP_TYPES } from './props.js';
 import { CroquisScenes, STATUES, SOLIDS } from './croquisScenes.js';
+import { genHand, handArmSpec } from './handCroquis.js';
 import { LightBall } from './lightBall.js';
 import { poseThumbSVG, thumbFromViewer } from './poseThumbs.js';
 import { REGIONS } from './anatomy.js';
 import * as THREE from 'three';
 
-export const BUILD = '2026-11-15b';
+export const BUILD = '2026-11-29a';
 
 const SAMPLE_URL = 'https://cdn.jsdelivr.net/gh/mrdoob/three.js@r169/examples/models/gltf/Xbot.glb';
 const SETTINGS_KEY = 'posit.settings.v1';
@@ -46,8 +47,9 @@ function loadSettings() {
       cqSide: s.cqSide || 'random',
       cqBody: s.cqBody || 'keep',
       cqHandShape: s.cqHandShape !== false,
-      cqSubject: ['pose', 'props', 'plaster'].includes(s.cqSubject) ? s.cqSubject : 'pose',
+      cqSubject: ['pose', 'hands', 'props', 'plaster'].includes(s.cqSubject) ? s.cqSubject : 'pose',
       cqPropMode: s.cqPropMode === 'single' ? 'single' : 'combo',
+      cqHandHold: ['none', 'some', 'always'].includes(s.cqHandHold) ? s.cqHandHold : 'some',
       cqPlasterKind: ['all', 'statues', 'bust', 'full', 'solids'].includes(s.cqPlasterKind) ? s.cqPlasterKind : 'all',
       lightBall: s.lightBall !== false,
       sheetStage: [0, 1, 2].includes(s.sheetStage) ? s.sheetStage : 1,
@@ -84,7 +86,7 @@ function loadSettings() {
 
 function defaultSettings() {
   return { seconds: 30, count: 10, cqCats: [], cqModel: 'skin', cqFrame: 'full', cqWire: true, cqAngle: 'random',
-    cqSide: 'random', cqBody: 'keep', cqHandShape: true, cqSubject: 'pose', cqPropMode: 'combo', cqPlasterKind: 'all', lightBall: true, sheetStage: 1,
+    cqSide: 'random', cqBody: 'keep', cqHandShape: true, cqSubject: 'pose', cqPropMode: 'combo', cqHandHold: 'some', cqPlasterKind: 'all', lightBall: true, sheetStage: 1,
     cqBeep: true, cqMirror: true, cqDefV66: true, guideHeads: false, guideCenter: false, guideTilt: false, guidePersp: false, persp: cleanPersp(null), drawMode: 'normal', drawSteps: 3, drawBias: 0, musclePal: false, rings: true, wireW: 1, wireA: 0.85, shotShadow: false, shotCrop: true, pull: true, poseProps: true, wireMode: 'mesh', wireDensity: 1, dots: false, dotsUser: false };
 }
 function saveSettings() {
@@ -1913,7 +1915,7 @@ function croquisHandShape() {
 let lastAz = null;
 function croquisAngle() {
   const meta = [cqMeta.side, cqMeta.body].filter(Boolean);
-  if (cqSubject !== 'pose') {
+  if (cqSubject === 'props' || cqSubject === 'plaster') {
     // 小物だけ・石膏像: 向き・高さ・レンズを変え、ライトは見る向きから横へずらす（陰影がはっきり出るように）
     // 像（胸像・全身像）は前から横くらいを、目の高さ近くから見る
     const bust = cqScenes.active && (cqScenes.active.kind === 'bust' || cqScenes.active.kind === 'statue');
@@ -1937,7 +1939,7 @@ function croquisAngle() {
   const mm = lenses[Math.floor(Math.random() * lenses.length)];
   viewer.viewFromAngle(az, el, mm);
   // 手・足は骨の向きを基準に回すので、体の向きのことばは使わずレンズだけ出す
-  const part = settings.cqFrame === 'hand' || settings.cqFrame === 'foot';
+  const part = cqSubject === 'hands' || settings.cqFrame === 'hand' || settings.cqFrame === 'foot';
   $('cqAngleText').textContent = [...meta, part ? `${mm}mm` : angleLabel(az, el, mm)].join('・');
 }
 
@@ -1979,6 +1981,7 @@ props.statueScale = { LeePerrySmith: 0.045 };
 let cqSubject = 'pose';
 const CQ_SUBJECTS = [
   { value: 'pose', label: '人物（ポーズ）' },
+  { value: 'hands', label: '手だけ' },
   { value: 'props', label: '小物だけ' },
   { value: 'plaster', label: '石膏像' },
 ];
@@ -1996,6 +1999,29 @@ cqScenes.onReady = () => {
   const k = cqLog.length - 1;
   setTimeout(() => { if (cqShots[k] && croquis.running) cqShots[k].canvas = viewer.captureThumb(360); }, 150);
 };
+const CQ_HAND_HOLDS = [
+  { value: 'some', label: 'ときどき持たせる' },
+  { value: 'always', label: 'いつも持たせる' },
+  { value: 'none', label: '持たせない' },
+];
+/** 手だけ: 腕・手首の向き、指の形、持つ物を当てる。auto: クロッキーの間だけの小物にする */
+function applyHandPrompt(d, auto = true) {
+  viewer.applyPose(handArmSpec(d));
+  props.clearAuto(true);
+  const sd = d.side;
+  if (d.hold) {
+    viewer.applyHandShape(sd, '');
+    const it = props.add(d.hold, { select: false });
+    if (it) {
+      it.auto = auto;
+      it.group.visible = true;
+      if (d.holdSize && d.holdSize !== 1) { it.params.size = d.holdSize; props._build(it); }
+      if (props.grip('hand' + sd, it) !== true) props.remove(it);
+    }
+  } else {
+    viewer.applyHandShape(sd, d.fingers);
+  }
+}
 const CQ_PROP_MODES = [
   { value: 'combo', label: '組み合わせ（1〜4個）' },
   { value: 'single', label: '1つずつ' },
@@ -2004,6 +2030,25 @@ const CQ_PROP_MODES = [
 const croquis = new CroquisSession({
   history,
   onPose: (pose, index) => {
+    if (pose.subject === 'hands') {
+      cqLog.push(pose);
+      lastBeepSec = null;
+      cqMeta = { body: '', side: '' };
+      if (settings.cqBody === 'random') {
+        const k = pick(['neutral', 'male', 'female'].filter(x => x !== viewer.bodyType));
+        viewer.setBodyType(k);
+        cqMeta.body = BODY_TYPES.find(b => b.key === k).label;
+      }
+      applyHandPrompt(pose);
+      viewer.setPartView('hand', pose.side);
+      croquisAngle();
+      $('cqName').textContent = pose.name;
+      $('cqIndex').textContent = croquis.count > 0 ? `${index} / ${croquis.count}` : `${index} 枚目`;
+      const k = cqLog.length - 1, nm = pose.name;
+      cqShots[k] = { name: nm, canvas: null };
+      setTimeout(() => { if (cqShots[k] && croquis.running) cqShots[k].canvas = viewer.captureThumb(360); }, 120);
+      return;
+    }
     if (pose.subject) {
       // 小物だけ・石膏像
       cqLog.push(pose);
@@ -2074,7 +2119,16 @@ function buildCqLog() {
       b.innerHTML = '<span></span>';
       b.querySelector('span').textContent = `${i + 1}. ${id.name}`;
       b.title = '画面に呼び出す（人形の横に小物として置きます）';
-      b.addEventListener('click', () => { $('cqDone').hidden = true; recallScene(id); });
+      if (id.subject === 'hands') {
+        b.title = '人形の腕と手を、この形にする';
+        b.addEventListener('click', () => {
+          $('cqDone').hidden = true;
+          snapshot();
+          applyHandPrompt(id, false);
+          viewer.setPartView('hand', id.side);
+          buildFrameChips(); syncSliders();
+        });
+      } else b.addEventListener('click', () => { $('cqDone').hidden = true; recallScene(id); });
       row.appendChild(b);
       el.appendChild(row);
       return;
@@ -2223,7 +2277,14 @@ async function startCroquis() {
   viewer.setSecondHidden(true);
   // 描く物: 「同じ順番でもう一度」のときは前回と同じ物
   cqSubject = cqReplay && cqReplay.length && typeof cqReplay[0] === 'object' ? cqReplay[0].subject : cqReplay && cqReplay.length ? 'pose' : settings.cqSubject;
-  if (cqSubject !== 'pose') {
+  if (cqSubject === 'hands') {
+    // 手だけ: 前腕から先だけを、手の形・手首の向き・持つ物を毎回変えて出す
+    if (settings.cqModel !== viewer.viewMode) viewer.applyViewMode(settings.cqModel);
+    if (settings.cqBody !== 'keep' && settings.cqBody !== 'random' && settings.cqBody !== viewer.bodyType) viewer.setBodyType(settings.cqBody);
+    viewer.setPartView('hand', settings.cqSide === 'L' || settings.cqSide === 'R' ? settings.cqSide : viewer.partSide);
+    viewer.setWireStyle(settings.wireMode, 0);
+    viewer.setWireframe(settings.cqWire);
+  } else if (cqSubject !== 'pose') {
     // 数えている間も人形は出さない（1 枚目から小物・石膏像だけ）。胸像のスキャンはこの間に読み込む
     viewer.setDollHidden(true);
     if (cqSubject === 'plaster') cqScenes.warm(settings.cqPlasterKind);
@@ -2256,7 +2317,8 @@ async function startCroquis() {
     categories: settings.cqCats.length ? new Set(settings.cqCats) : null,
     extra: myPoses,
     sequence,
-    gen: cqSubject === 'props' ? () => cqScenes.genProps(settings.cqPropMode)
+    gen: cqSubject === 'hands' ? () => genHand({ side: settings.cqSide, hold: settings.cqHandHold })
+      : cqSubject === 'props' ? () => cqScenes.genProps(settings.cqPropMode)
       : cqSubject === 'plaster' ? () => cqScenes.genPlaster(settings.cqPlasterKind) : null,
   }));
 }
@@ -2388,16 +2450,22 @@ function buildCroquisChips() {
   const sub = settings.cqSubject, pose = sub === 'pose';
   $('cqPropModeRow').hidden = sub !== 'props';
   buildSelect('cqPropMode', CQ_PROP_MODES, settings.cqPropMode, o => { settings.cqPropMode = o.value; save(); });
+  $('cqHandHoldRow').hidden = sub !== 'hands';
+  buildSelect('cqHandHold', CQ_HAND_HOLDS, settings.cqHandHold, o => { settings.cqHandHold = o.value; save(); });
   $('cqPlasterKindRow').hidden = sub !== 'plaster';
   buildSelect('cqPlasterKind', CQ_PLASTER_KINDS, settings.cqPlasterKind, o => { settings.cqPlasterKind = o.value; save(); });
   $('cqSubjectHint').hidden = pose;
-  $('cqSubjectHint').textContent = sub === 'props'
+  $('cqSubjectHint').textContent = sub === 'hands'
+    ? '前腕から先だけを出します。手の形（グー・パー・指差しや、その中間の形）・指の細かい曲がり・手首の曲げとひねり・見る向きを毎回変えます。ペン・コップ・スマホ・ボールを持たせることもできます。'
+    : sub === 'props'
     ? (settings.cqPropMode === 'single' ? '小物を 1 つずつ、置き方・大きさ・見る向き・ライトを毎回変えて出します。人形は隠します。'
       : '小物を 1〜4 個、台の上か床に静物のように並べて出します。人形は隠します。')
     : '古代ギリシャ・ローマ〜19 世紀の彫刻（プラトン・アテナ・ヘルメス・トルヴァルセン・カルポーなど 16 体）の 3D スキャンを、白くつやのない石膏の質感にして出します。胸像・頭像は台に載せ、全身像は床に置きます。幾何形体（立方体・円柱・円すい・球・六角柱など）も選べます。見る向き・ライトは毎回変えます。像の出どころ・ライセンスは 設定 › 体とモデル › クレジット・ライセンス';
   // 人物のときだけの設定
   $('cqPoseOpts').hidden = !pose;
-  for (const id of ['cqModelRow', 'cqFrameRow', 'cqWireRow']) $(id).hidden = !pose;
+  const hands = sub === 'hands';
+  for (const id of ['cqModelRow', 'cqWireRow']) $(id).hidden = !pose && !hands;
+  $('cqFrameRow').hidden = !pose;
 
   buildSelect('cqSeconds', CROQUIS_SECONDS.map(s => ({ value: s, label: s >= 60 ? `${s / 60}分` : `${s}秒` })),
     settings.seconds, o => { settings.seconds = o.value; save(); });
@@ -2407,7 +2475,7 @@ function buildCroquisChips() {
     settings.cqModel, o => { settings.cqModel = o.value; save(); });
   buildSelect('cqFrame', FRAMES.map(f => ({ value: f.key, label: f.label })),
     settings.cqFrame, o => { settings.cqFrame = o.value; save(); });
-  const sided = pose && (settings.cqFrame === 'hand' || settings.cqFrame === 'foot');
+  const sided = hands || (pose && (settings.cqFrame === 'hand' || settings.cqFrame === 'foot'));
   $('cqSideRow').hidden = !sided;
   buildSelect('cqSide', CQ_SIDES, settings.cqSide, o => { settings.cqSide = o.value; save(); });
   $('cqHandShapeRow').hidden = !pose || settings.cqFrame !== 'hand';

@@ -1,5 +1,5 @@
 // sw.js — オフライン動作用のキャッシュ
-const CACHE = 'posit-v91';
+const CACHE = 'posit-v92';
 
 const SHELL = [
   './',
@@ -22,6 +22,7 @@ const SHELL = [
   './contactFix.js',
   './props.js',
   './croquisScenes.js',
+  './handCroquis.js',
   './blockModel.js',
   './poseThumbs.js',
   './jointDots.js',
