@@ -12,7 +12,7 @@ import { poseThumbSVG, thumbFromViewer } from './poseThumbs.js';
 import { REGIONS } from './anatomy.js';
 import * as THREE from 'three';
 
-export const BUILD = '2026-11-30a';
+export const BUILD = '2026-12-13a';
 
 const SAMPLE_URL = 'https://cdn.jsdelivr.net/gh/mrdoob/three.js@r169/examples/models/gltf/Xbot.glb';
 const SETTINGS_KEY = 'posit.settings.v1';
@@ -1913,6 +1913,50 @@ function croquisHandShape() {
 
 /** 毎回ちがう向き・高さ・レンズで見せる（同じ向きばかりにならないよう前回と離す） */
 let lastAz = null;
+let cqLastAng = null;   // 最後に出した画角 { az, el, mm }（記録から同じ画角で呼び出すため）
+
+/**
+ * 出題したときの見え方を残す（記録から「そのポーズ」を呼び出すとき、同じ画角・レンズ・見る範囲・体型・手の形・ライトにする）。
+ * 小物だけ・石膏像は、置き場所が変わるので、像に対する向き（az・el・レンズ）とライトだけ
+ */
+function cqViewState() {
+  const light = [viewer.lightAzimuth, viewer.lightElevation];
+  const r = a => a.toArray().map(x => Math.round(x * 1000) / 1000);
+  // 小物だけ・石膏像は原点に前（+z）を向けて置くので、カメラの位置はそのまま「物から見た位置」になる
+  if (cqSubject === 'props' || cqSubject === 'plaster') return { scene: true, cam: r(viewer.camera.position), target: r(viewer.controls.target), mm: viewer.lensMM || 50, light };
+  return {
+    cam: r(viewer.camera.position), target: r(viewer.controls.target), up: r(viewer.camera.up),
+    mm: viewer.lensMM || 40, part: viewer.partView, side: viewer.partSide,
+    body: viewer.bodyType, view: viewer.viewMode, wire: !!viewer.wireOn,
+    hands: { ...viewer.handShape }, spec: toSpec(viewer.allAngles()), mirror: !!cqMeta.mirror, light,
+  };
+}
+/** 記録した見え方に合わせる（ポーズ・手だけ）。ポーズはもう当ててある前提で、体型・角度・手の形・見る範囲・カメラ・ライトを合わせる */
+function applyCqView(vs) {
+  if (!vs || !vs.cam || vs.scene) return;
+  if (vs.body && vs.body !== viewer.bodyType) viewer.setBodyType(vs.body);
+  if (vs.view && vs.view !== viewer.viewMode) viewer.applyViewMode(vs.view);
+  if (vs.spec) viewer.applyPose(vs.spec);
+  if (vs.hands) for (const sd of ['L', 'R']) viewer.applyHandShape(sd, vs.hands[sd] || '');
+  viewer.setWireframe(vs.wire);
+  $('wireOn').checked = vs.wire;
+  viewer.setPartView(vs.part || 'full', vs.side || viewer.partSide);
+  setRange('lens', vs.mm);
+  viewer.camera.up.fromArray(vs.up || [0, 1, 0]);
+  viewer._syncControlsUp && viewer._syncControlsUp();
+  viewer.camera.position.fromArray(vs.cam);
+  viewer.controls.target.fromArray(vs.target);
+  viewer.controls.update();
+  setLightFromCq(vs.light);
+  buildFrameChips(); buildViewChips(); buildBodyChips(); syncSliders();
+}
+function setLightFromCq(l) {
+  if (!l) return;
+  const az = ((l[0] + 180) % 360 + 360) % 360 - 180;
+  viewer.setLightDirection(az, l[1]);
+  $('lightAz').value = az; $('outAz').textContent = `${az | 0}°`;
+  $('lightEl').value = l[1]; $('outEl').textContent = `${l[1] | 0}°`;
+}
 function croquisAngle() {
   const meta = [cqMeta.side, cqMeta.body].filter(Boolean);
   if (cqSubject === 'props' || cqSubject === 'plaster') {
@@ -1925,11 +1969,12 @@ function croquisAngle() {
     const el = settings.cqAngle === 'random' ? (bust ? rand(-4, 22) : rand(12, 48)) : (bust ? 6 : 25);
     const mm = settings.cqAngle === 'random' ? pick(bust ? [50, 70, 85] : [35, 50, 50, 70]) : 50;
     viewer.viewFromAngle(az, el, mm);
+    cqLastAng = { az, el, mm };
     cqScenes.lightFor(az);
     $('cqAngleText').textContent = bust ? angleLabel(az, el, mm) : `${mm}mm`;
     return;
   }
-  if (settings.cqAngle !== 'random') { $('cqAngleText').textContent = meta.join('・'); return; }
+  if (settings.cqAngle !== 'random') { cqLastAng = null; $('cqAngleText').textContent = meta.join('・'); return; }
   let az = rand(0, 360);
   if (lastAz !== null) for (let k = 0; k < 6 && Math.abs(((az - lastAz + 540) % 360) - 180) < 50; k++) az = rand(0, 360);
   lastAz = az;
@@ -1938,6 +1983,7 @@ function croquisAngle() {
   const lenses = [24, 35, 35, 50, 50, 50, 70, 85];
   const mm = lenses[Math.floor(Math.random() * lenses.length)];
   viewer.viewFromAngle(az, el, mm);
+  cqLastAng = { az, el, mm };
   // 手・足は骨の向きを基準に回すので、体の向きのことばは使わずレンズだけ出す
   const part = cqSubject === 'hands' || settings.cqFrame === 'hand' || settings.cqFrame === 'foot';
   $('cqAngleText').textContent = [...meta, part ? `${mm}mm` : angleLabel(az, el, mm)].join('・');
@@ -1997,6 +2043,7 @@ cqScenes.onReady = () => {
   if (!croquis.running) return;
   croquisAngle();
   const k = cqLog.length - 1;
+  if (k >= 0) cqViews[k] = cqViewState();
   setTimeout(() => { if (cqShots[k] && croquis.running) cqShots[k].canvas = viewer.captureThumb(360); }, 150);
 };
 const CQ_HAND_HOLDS = [
@@ -2046,6 +2093,7 @@ const croquis = new CroquisSession({
       $('cqIndex').textContent = croquis.count > 0 ? `${index} / ${croquis.count}` : `${index} 枚目`;
       const k = cqLog.length - 1, nm = pose.name;
       cqShots[k] = { name: nm, canvas: null };
+      cqViews[k] = cqViewState();
       setTimeout(() => { if (cqShots[k] && croquis.running) cqShots[k].canvas = viewer.captureThumb(360); }, 120);
       return;
     }
@@ -2059,6 +2107,7 @@ const croquis = new CroquisSession({
       $('cqIndex').textContent = croquis.count > 0 ? `${index} / ${croquis.count}` : `${index} 枚目`;
       const k = cqLog.length - 1, nm = pose.name;
       cqShots[k] = { name: nm, canvas: null };
+      cqViews[k] = cqViewState();
       setTimeout(() => { if (cqShots[k] && croquis.running) cqShots[k].canvas = viewer.captureThumb(360); }, 120);
       return;
     }
@@ -2080,6 +2129,7 @@ const croquis = new CroquisSession({
     // 記録の画像用に、出したときの見え方を小さく残す（画面の向き・反転も込み）
     const k = cqLog.length - 1, nm = $('cqName').textContent;
     cqShots[k] = { name: nm, canvas: null };
+    cqViews[k] = cqViewState();
     setTimeout(() => { if (cqShots[k] && croquis.running) cqShots[k].canvas = viewer.captureThumb(360); }, 120);
   },
   onTick: (remain, total) => {
@@ -2097,15 +2147,18 @@ const croquis = new CroquisSession({
     $('cqDoneText').textContent = `${done} 枚おつかれさまでした`;
     lastCqLog = cqLog.slice(0, done);
     lastCqShots = cqShots.slice(0, done);
-    lastCqInfo = { at: new Date(), seconds: settings.seconds, done };
+    lastCqViews = cqViews.slice(0, done);
+    lastCqInfo = { at: new Date(), seconds: settings.seconds, done, subject: cqSubject };
     buildCqLog();
     $('cqDone').hidden = false;
+    if (done > 0) saveCqSession();
   },
 });
 
 let wakeLock = null;
 // クロッキーで出たポーズの記録（終わったあとに一覧で見る・同じ順番でもう一度）
 let cqLog = [], lastCqLog = [], cqReplay = null, cqShots = [], lastCqShots = [], lastCqInfo = null;
+let cqViews = [], lastCqViews = [];
 function buildCqLog() {
   const el = $('cqLog');
   el.innerHTML = '';
@@ -2122,21 +2175,29 @@ function buildCqLog() {
       if (id.subject === 'hands') {
         b.title = '人形の腕と手を、この形にする';
         b.addEventListener('click', () => {
-          $('cqDone').hidden = true;
+          closeCqForRecall();
           snapshot();
           applyHandPrompt(id, false);
           viewer.setPartView('hand', id.side);
+          if (lastCqViews[i]) applyCqView({ ...lastCqViews[i], spec: null, hands: null });
           buildFrameChips(); syncSliders();
         });
-      } else b.addEventListener('click', () => { $('cqDone').hidden = true; recallScene(id); });
+      } else b.addEventListener('click', () => { closeCqForRecall(); recallScene(id, lastCqViews[i]); });
       row.appendChild(b);
       el.appendChild(row);
       return;
     }
     const p = POSE_PRESETS.find(x => x.id === id) || myPoses.find(x => x.id === id);
     if (!p) return;
-    const row = poseRow(p, () => { $('cqDone').hidden = true; applyPose(p); }, 'clRow', 'clPick ghost');
-    row.querySelector('span').textContent = `${i + 1}. ${p.name}`;
+    const row = poseRow(p, () => {
+      closeCqForRecall();
+      const vs = lastCqViews[i];
+      applyPose(p);
+      // 描いたときに左右を反転していたら、小物も反転して付け直す
+      if (vs && vs.mirror) { viewer.props.clearAuto(); viewer.applyPose(vs.spec); applyPoseProps(p, true); }
+      applyCqView(vs);
+    }, 'clRow', 'clPick ghost');
+    row.querySelector('span').textContent = `${i + 1}. ${p.name}${lastCqViews[i] && lastCqViews[i].mirror ? '（反転）' : ''}`;
     el.appendChild(row);
   });
   $('cqAgain').hidden = !lastCqLog.length;
@@ -2146,7 +2207,7 @@ function buildCqLog() {
  * クロッキーの記録から、小物だけ・石膏像の出題を呼び出す: 人形の横に、前をカメラへ向けて、自分で置いた小物として並べる。
  * いまある小物は片付ける（戻すで元に戻せる）
  */
-async function recallScene(desc) {
+async function recallScene(desc, vs = null) {
   if (desc.kind === 'bust' && !desc.real) { showToast('この胸像は呼び出せません'); return; }
   snapshot();
   props.clear();
@@ -2191,6 +2252,7 @@ async function recallScene(desc) {
   for (let k = 0; k < 20 && props.items.some(it => it.type === 'statue' && !it.statueMesh); k++) await new Promise(r => setTimeout(r, 50));
   // 呼び出した物の、人形に近い端が、人形の横の端（伸ばした手の先など）から 30cm 離れるように横へずらす
   v.scene.updateMatrixWorld(true);
+  const shiftV = new THREE.Vector3();
   const dollExt = Math.max(0.25, ...Object.values(v.primarySlot.boneMap).map(b => b.getWorldPosition(new THREE.Vector3()).sub(hips).setY(0).dot(side))) + 0.08;
   const box = new THREE.Box3();
   for (const it of props.items) { it.group.updateWorldMatrix(true, true); box.expandByObject(it.group); }
@@ -2198,6 +2260,7 @@ async function recallScene(desc) {
     const corners = [box.min, box.max].flatMap(a => [box.min, box.max].map(b => new THREE.Vector3(a.x, 0, b.z)));
     const near = Math.min(...corners.map(p => p.clone().sub(hips.clone().setY(0)).dot(side)));
     const shift = side.clone().multiplyScalar(dollExt + 0.3 - near);
+    shiftV.copy(shift);
     for (const it of props.items) { it.group.position.add(shift); it.group.updateWorldMatrix(true, true); }
     box.translate(shift);
   }
@@ -2207,10 +2270,119 @@ async function recallScene(desc) {
   v.scene.updateMatrixWorld(true);
   for (const b of Object.values(v.primarySlot.boneMap)) all.expandByPoint(b.getWorldPosition(new THREE.Vector3()));
   all.max.y += 0.15; all.min.y = Math.min(all.min.y, 0);
-  v.frameOverride = { center: all.getCenter(new THREE.Vector3()), radius: Math.max(0.8, all.getSize(new THREE.Vector3()).length() * 0.5 * 1.3) };
-  v.viewFromAngle(yaw * 180 / Math.PI, 10, 50);
-  v.frameOverride = null;
+  if (vs && vs.scene && vs.cam) {
+    // 描いたときと同じ画角: 物から見たカメラの位置を、置いた場所（yaw だけ回し、O と横へのずれだけ動かした）に移す
+    const yd = yaw * 180 / Math.PI;
+    const toW = a => new THREE.Vector3().fromArray(a).applyQuaternion(R).add(O).add(shiftV);
+    setRange('lens', vs.mm);
+    v._resetUp && v._resetUp();
+    v.camera.position.copy(toW(vs.cam));
+    v.controls.target.copy(toW(vs.target));
+    v.controls.update();
+    if (vs.light) setLightFromCq([vs.light[0] + yd, vs.light[1]]);
+  } else {
+    v.frameOverride = { center: all.getCenter(new THREE.Vector3()), radius: Math.max(0.8, all.getSize(new THREE.Vector3()).length() * 0.5 * 1.3) };
+    v.viewFromAngle(yaw * 180 / Math.PI, 10, 50);
+    v.frameOverride = null;
+  }
   showToast(`${desc.name}を呼び出しました（戻すで元に戻せます）`);
+}
+
+/** 記録から呼び出すとき: 記録の窓と、画面いっぱいのクロッキーの設定を閉じて、人形を見せる */
+function closeCqForRecall() {
+  $('cqDone').hidden = true;
+  if (document.body.classList.contains('cqPage')) { document.body.classList.remove('cqPage'); setSheetStage(0); }
+}
+
+// ---- 最近の練習（端末に 5 回分を残す。記録の小さな画像付き） ----
+const CQ_HIST_KEY = 'posit-cq-history-v1';
+const CQ_HIST_MAX = 5, CQ_HIST_THUMBS = 30;
+const CQ_SUBJECT_NAME = { pose: '人物', hands: '手だけ', props: '小物だけ', plaster: '石膏像' };
+function loadCqHist() {
+  try { const a = JSON.parse(localStorage.getItem(CQ_HIST_KEY) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; }
+}
+function storeCqHist(list) {
+  // 入りきらないときは、古い回から小さな画像を外し、それでも駄目なら古い回を消す
+  for (let k = 0; k < 12; k++) {
+    try { localStorage.setItem(CQ_HIST_KEY, JSON.stringify(list)); return true; } catch (e) {
+      const old = [...list].reverse().find(r => r.items.some(it => it.thumb));
+      if (old) old.items.forEach(it => { delete it.thumb; });
+      else if (list.length > 1) list.pop();
+      else return false;
+    }
+  }
+  return false;
+}
+/** 記録の画像を小さな JPEG に */
+function cqThumbURL(cv) {
+  if (!cv || !cv.width) return null;
+  try {
+    const w = 160, h = Math.round(w * cv.height / cv.width);
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    c.getContext('2d').drawImage(cv, 0, 0, w, h);
+    return c.toDataURL('image/jpeg', 0.62);
+  } catch (e) { return null; }
+}
+function saveCqSession() {
+  const info = lastCqInfo;
+  // 最後の 1 枚の画像は少し遅れて撮れるので、待ってから残す
+  setTimeout(() => {
+    const items = lastCqLog.map((ref, i) => {
+      const it = { ref, name: (lastCqShots[i] && lastCqShots[i].name) || (typeof ref === 'object' ? ref.name : ''), view: lastCqViews[i] || null };
+      if (i < CQ_HIST_THUMBS && lastCqShots[i] && lastCqShots[i].canvas) it.thumb = cqThumbURL(lastCqShots[i].canvas);
+      return it;
+    });
+    const list = loadCqHist();
+    list.unshift({ at: info.at.getTime(), subject: info.subject || 'pose', seconds: info.seconds, done: info.done, items });
+    list.length = Math.min(list.length, CQ_HIST_MAX);
+    storeCqHist(list);
+    buildCqRecent();
+  }, 300);
+}
+/** クロッキーのページの「最近の練習」 */
+function buildCqRecent() {
+  const list = loadCqHist();
+  const wrap = $('cqRecent');
+  $('cqRecentWrap').hidden = !list.length;
+  wrap.innerHTML = '';
+  const p2 = x => String(x).padStart(2, '0');
+  list.forEach((rec, ri) => {
+    const d = new Date(rec.at);
+    const b = document.createElement('button');
+    b.className = 'cqRec';
+    const head = document.createElement('div');
+    head.className = 'cqRecHead';
+    head.innerHTML = '<b></b><span></span>';
+    head.querySelector('b').textContent = `${d.getMonth() + 1}/${d.getDate()} ${p2(d.getHours())}:${p2(d.getMinutes())}`;
+    head.querySelector('span').textContent = `${CQ_SUBJECT_NAME[rec.subject] || ''}・${rec.seconds} 秒 × ${rec.done} 枚`;
+    const th = document.createElement('div');
+    th.className = 'cqRecThumbs';
+    for (const it of rec.items.slice(0, 4)) {
+      if (it.thumb) { const im = document.createElement('img'); im.src = it.thumb; im.alt = ''; th.appendChild(im); }
+      else { const sp = document.createElement('i'); sp.textContent = it.name || ''; th.appendChild(sp); }
+    }
+    if (rec.items.length > 4) { const more = document.createElement('em'); more.textContent = `+${rec.items.length - 4}`; th.appendChild(more); }
+    b.append(head, th);
+    b.addEventListener('click', () => openCqSession(ri));
+    wrap.appendChild(b);
+  });
+}
+/** 最近の練習の 1 回分を、終わったときの記録の窓で開く（そこから同じ画角で呼び出し・もう一度・画像で保存） */
+function openCqSession(ri) {
+  const rec = loadCqHist()[ri];
+  if (!rec) return;
+  lastCqLog = rec.items.map(it => it.ref);
+  lastCqViews = rec.items.map(it => it.view || null);
+  lastCqShots = rec.items.map(it => {
+    if (!it.thumb) return { name: it.name, canvas: null };
+    const im = new Image(); im.src = it.thumb;
+    return { name: it.name, canvas: im };
+  });
+  lastCqInfo = { at: new Date(rec.at), seconds: rec.seconds, done: rec.done, subject: rec.subject };
+  const d = lastCqInfo.at, p2 = x => String(x).padStart(2, '0');
+  $('cqDoneText').textContent = `${d.getMonth() + 1}/${d.getDate()} ${p2(d.getHours())}:${p2(d.getMinutes())} の練習（${rec.done} 枚）`;
+  buildCqLog();
+  $('cqDone').hidden = false;
 }
 
 /** 描いたポーズを並べた 1 枚の画像（日付・秒数・枚数の見出し付き） */
@@ -2219,7 +2391,9 @@ function cqLogImage() {
   if (!shots.length) return null;
   const n = shots.length, cols = n <= 4 ? n : n <= 9 ? 3 : n <= 16 ? 4 : 5;
   const rows = Math.ceil(n / cols);
-  const cw = 300, ch = Math.round(cw * shots[0].canvas.height / shots[0].canvas.width), cap = 34, pad = 14, head = 64;
+  const sz = c0 => [c0.naturalWidth || c0.width, c0.naturalHeight || c0.height];
+  const [w0, h0] = sz(shots[0].canvas);
+  const cw = 300, ch = Math.round(cw * (h0 || 3) / (w0 || 4)), cap = 34, pad = 14, head = 64;
   const c = document.createElement('canvas');
   c.width = pad + cols * (cw + pad);
   c.height = head + rows * (ch + cap + pad) + pad;
@@ -2309,7 +2483,7 @@ async function startCroquis() {
   } catch (e) { /* 画面が消えても進行は続く */ }
   $('cqPause').textContent = '一時停止';
   // 始める前に 5 秒数える（紙と鉛筆を構える間）。「次へ」ですぐ始め、「一時停止」で止め、「終了」でやめる
-  cqLog = []; cqShots = [];
+  cqLog = []; cqShots = []; cqViews = [];
   const sequence = cqReplay; cqReplay = null;
   cqCountdown(5, () => croquis.start({
     seconds: settings.seconds,
@@ -2327,7 +2501,10 @@ let cqCount = null;   // { left, timer, paused, go }
 function cqCountdown(sec, go) {
   cqCancelCount();
   cqCount = { left: sec, timer: null, paused: false, go };
-  $('cqName').textContent = 'まもなく始まります';
+  // 数えている間は数字だけ（人形・帯・ボタンも出さない）。画面を押すと止めて、ボタンを出す
+  document.body.classList.add('cqCounting');
+  document.body.classList.remove('cqCountMenu');
+  $('cqName').textContent = '';
   $('cqAngleText').textContent = '';
   $('cqIndex').textContent = '';
   $('cqFill').style.width = '0%';
@@ -2348,6 +2525,7 @@ function cqCountdown(sec, go) {
 function cqCancelCount() {
   if (cqCount && cqCount.timer) clearInterval(cqCount.timer);
   cqCount = null;
+  document.body.classList.remove('cqCounting', 'cqCountMenu');
   $('cqTime').classList.remove('count');
 }
 function cqBeginNow() {
@@ -2404,11 +2582,30 @@ window.__posit.croquis = { settings, start: startCroquis, session: croquis, scen
 $('cqSkip').addEventListener('click', () => { if (cqCount) cqBeginNow(); else croquis.skip(); });
 $('cqStop').addEventListener('click', () => { if (cqCount) { cqCancelCount(); stopCroquis(); } else croquis.finish(); });
 $('cqPause').addEventListener('click', () => {
-  if (cqCount) { cqCount.paused = !cqCount.paused; $('cqPause').textContent = cqCount.paused ? '再開' : '一時停止'; return; }
+  if (cqCount) {
+    cqCount.paused = !cqCount.paused;
+    $('cqPause').textContent = cqCount.paused ? '再開' : '一時停止';
+    // 再開したら、また数字だけにする
+    document.body.classList.toggle('cqCountMenu', cqCount.paused);
+    return;
+  }
   croquis.togglePause();
   $('cqPause').textContent = croquis.paused ? '再開' : '一時停止';
 });
 $('cqDoneClose').addEventListener('click', () => { $('cqDone').hidden = true; });
+// 数えている間に画面を押したら、止めてボタンを出す
+$('cqCountTap').addEventListener('click', () => {
+  if (!cqCount || cqCount.paused) return;
+  cqCount.paused = true;
+  $('cqPause').textContent = '再開';
+  document.body.classList.add('cqCountMenu');
+});
+$('cqRecentClear').addEventListener('click', () => {
+  if (!confirm('最近の練習の記録をすべて消しますか？')) return;
+  try { localStorage.removeItem(CQ_HIST_KEY); } catch (e) { /* 続行 */ }
+  buildCqRecent();
+});
+buildCqRecent();
 $('cqWire').addEventListener('change', e => { settings.cqWire = e.target.checked; saveSettings(); });
 $('cqHandShape').addEventListener('change', e => { settings.cqHandShape = e.target.checked; saveSettings(); });
 $('cqMirror').addEventListener('change', e => { settings.cqMirror = e.target.checked; saveSettings(); });

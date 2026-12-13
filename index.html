@@ -379,6 +379,12 @@
   <div class="page" data-page="croquis" hidden>
     <h2 class="cqTitle">クロッキー</h2>
 
+    <div id="cqRecentWrap" hidden>
+      <div class="cqHead cqHeadRow"><span>最近の練習</span><button id="cqRecentClear" class="link">記録を消す</button></div>
+      <div id="cqRecent"></div>
+      <p class="cqNote">押すと、描いたポーズの一覧を開きます。一覧から押すと、そのポーズを描いたときと同じ画角・レンズ・見る範囲で出します</p>
+    </div>
+
     <section class="cqGroup">
       <label class="cqRow"><span class="lbl">描く物</span><select id="cqSubject"></select></label>
       <label class="cqRow" id="cqPropModeRow" hidden><span class="lbl">小物の出し方</span><select id="cqPropMode"></select></label>
@@ -651,6 +657,7 @@
     <span id="cqIndex"></span>
   </div>
   <div id="cqTime">30</div>
+  <div id="cqCountTap" aria-hidden="true"></div>
   <div id="cqBtns">
     <button id="cqPause" class="ghost">一時停止</button>
     <button id="cqSkip" class="primary">次へ</button>
@@ -744,7 +751,7 @@
 <div id="cqDone" hidden>
   <div class="card">
     <strong id="cqDoneText"></strong>
-    <p class="hint tiny">描いたポーズ（タップでそのポーズに。☆でお気に入り）</p>
+    <p class="hint tiny">描いたポーズ（タップで、そのポーズを描いたときと同じ画角で出します。☆でお気に入り）</p>
     <div id="cqLog"></div>
     <button id="cqSaveImg" class="ghost wide" hidden>記録を画像で保存</button>
     <button id="cqAgain" class="ghost wide">同じ順番でもう一度</button>

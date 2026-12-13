@@ -298,6 +298,13 @@ body.croquis #sheet, body.croquis #topbar { display: none; }
 /* 始まる前の 5 秒のカウント */
 #cqTime.count { font-size: 96px; color: var(--accent); margin-top: 18vh; }
 
+/* 数えている間は数字だけ: 画面を塗りつぶして人形・帯・名前・ボタンを隠す。押すと止めてボタンを出す */
+#cqCountTap { display: none; }
+body.cqCounting #croquis { background: var(--bg); }
+body.cqCounting #cqBar, body.cqCounting #cqHead { visibility: hidden; }
+body.cqCounting #cqTime.count { margin-top: 0; position: absolute; left: 0; right: 0; top: 50%; transform: translateY(-50%); text-align: center; font-size: 120px; }
+body.cqCounting:not(.cqCountMenu) #cqBtns { visibility: hidden; }
+body.cqCounting:not(.cqCountMenu) #cqCountTap { display: block; position: absolute; inset: 0; pointer-events: auto; }
 #cqBtns { margin-top: auto; display: flex; gap: 10px; justify-content: center; pointer-events: auto; }
 #cqBtns button { flex: 1; max-width: 160px; padding: 15px 10px; }
 
@@ -927,3 +934,18 @@ details.cqMulti > summary .lbl { font-weight: 400; }
 #propBar .pbDollB { color: #ff9a3c; font-weight: 700; }
 #propBar .qb.on.dollA { background: #4aa3ff; color: #08121e; }
 #propBar .qb.on.dollB { background: #ff9a3c; color: #1e1206; }
+
+/* クロッキーのページ: 最近の練習 */
+.cqHeadRow { display: flex; align-items: baseline; justify-content: space-between; margin-right: 4px; }
+button.link { background: none; border: 0; padding: 4px 2px; color: var(--muted); font-size: 12px; text-decoration: underline; }
+#cqRecent { display: flex; gap: 10px; overflow-x: auto; padding: 2px 2px 6px; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; }
+.cqRec { flex: none; width: 210px; text-align: left; padding: 10px; border-radius: 14px; scroll-snap-align: start;
+  background: var(--sheet); border: 1px solid var(--line); color: var(--text); display: flex; flex-direction: column; gap: 8px; }
+.cqRecHead { display: flex; flex-direction: column; gap: 2px; }
+.cqRecHead b { font-size: 14px; }
+.cqRecHead span { font-size: 12px; color: var(--muted); }
+.cqRecThumbs { display: flex; gap: 4px; align-items: center; min-height: 44px; }
+.cqRecThumbs img { width: 40px; height: 52px; object-fit: cover; border-radius: 6px; background: #0e1014; }
+.cqRecThumbs i { width: 40px; height: 52px; border-radius: 6px; background: #0e1014; font-style: normal; font-size: 9px; color: var(--muted);
+  overflow: hidden; display: flex; align-items: center; justify-content: center; text-align: center; line-height: 1.2; padding: 2px; }
+.cqRecThumbs em { font-style: normal; font-size: 12px; color: var(--muted); margin-left: 2px; }
