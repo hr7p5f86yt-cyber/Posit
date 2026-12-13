@@ -523,7 +523,7 @@ export class Props {
     const sit = SEAT_TYPES.has(type) ? this._seatUnderBody() : null;
     if (sit) {
       it.params.h = Math.max(0.2, Math.min(0.9, sit.h));
-      group.position.set(sit.x, 0, sit.z);
+      if (type === 'chair') group.position.set(sit.cx, 0, sit.cz); else group.position.set(sit.x, 0, sit.z);
       // ソファは座面の真ん中が少し前（背もたれの分）
       if (type === 'sofa') group.position.addScaledVector(fwd, -0.1);
     } else if (SEAT_TYPES.has(type)) {
@@ -580,9 +580,20 @@ export class Props {
       if (y < minY) minY = y;
     }
     if (!isFinite(minY)) return null;
+    // お尻・背中のいちばん後ろ（座面から背もたれの高さまで）。椅子の背もたれをこれより後ろにする
+    let back = 0;
+    for (let i = 0; i < c.total; i++) {
+      if (c.G[i] !== 0) continue;
+      const y = c.P[i * 3 + 1];
+      if (y < minY || y > minY + 0.45) continue;
+      const along = (c.P[i * 3] - hp.x) * fwd.x + (c.P[i * 3 + 2] - hp.z) * fwd.z;
+      if (along < back) back = along;
+    }
     // 座面の中心は、お尻の少し前（腿の付け根の下）
     const ctr = hp.clone().addScaledVector(fwd, 0.08);
-    return { h: minY + 0.004, x: ctr.x, z: ctr.z };
+    // 椅子（背もたれ付き）の中心: 背もたれの前の面（中心から 0.18 後ろ）がお尻・背中に入らない所まで下げる
+    const cc = hp.clone().addScaledVector(fwd, Math.min(0.08, back + 0.175));
+    return { h: minY + 0.004, x: ctr.x, z: ctr.z, cx: cc.x, cz: cc.z };
   }
 
   remove(it = this.selected) {
@@ -776,7 +787,8 @@ export class Props {
         const st = this._seatUnderBody(true);
         if (st) {
           if (d.type === 'box') it.params.size = Math.max(0.4, st.h / 0.4); else it.params.h = Math.max(0.2, st.h);
-          g.position.set(st.x + (d.shift ? d.shift[0] * mx : 0), 0, st.z + (d.shift ? d.shift[1] : 0));
+          const back = d.type === 'chair' && !d.yaw;   // 前向きの椅子は、背もたれがお尻に入らない所に
+          g.position.set((back ? st.cx : st.x) + (d.shift ? d.shift[0] * mx : 0), 0, (back ? st.cz : st.z) + (d.shift ? d.shift[1] : 0));
         }
       } else if (d.under) {
         const cs = d.under.map(k => this._contactOf(sw(k)).p);
@@ -785,10 +797,10 @@ export class Props {
         if (d.type === 'box') it.params.size = Math.max(0.4, top / 0.4); else it.params.h = top;
         g.position.set(c.x + (d.shift ? d.shift[0] * mx : 0), 0, c.z + (d.shift ? d.shift[1] : 0));
       } else if (d.back) {
-        // 背中のいちばん後ろに、壁の前の面を合わせる
+        // 背中のいちばん後ろに、壁の前の面を合わせる（胴だけでなく、頭や後ろに回した腕・手も壁の手前に）
         const cf = v.contactFix, c = cf._prep(slot); v.scene.updateMatrixWorld(true); cf._read(c);
         let minZ = Infinity;
-        for (let i = 0; i < c.total; i++) if (c.G[i] === 0 && c.P[i * 3 + 1] > hp.y - 0.15) minZ = Math.min(minZ, c.P[i * 3 + 2]);
+        for (let i = 0; i < c.total; i++) if (c.G[i] <= 7 && c.P[i * 3 + 1] > hp.y - 0.15) minZ = Math.min(minZ, c.P[i * 3 + 2]);
         g.position.set(hp.x + (d.shift ? d.shift[0] * mx : 0), 0, (isFinite(minZ) ? minZ : hp.z - 0.15) - 0.03 + (d.gap || 0));
       } else if (d.side) {
         // 手のひらが当たる壁: 壁の前の面（+z）を手のひらへ向ける
@@ -818,6 +830,8 @@ export class Props {
         g.quaternion.setFromAxisAngle(V(0, 1, 0), yaw);
         // 箱は手のひらが側面の下寄りに来る高さ（底が手のひらの少し下）
         g.position.copy(ctr); g.position.y -= (d.type === 'box' ? 0.06 : 0);
+        // 最初に握る手の中へ箱を動かさない（両手のあいだに置いたまま、手のひらを側面に当てる）
+        it.placed = true;
       }
       this._build(it);
       g.updateWorldMatrix(true, true);
@@ -840,6 +854,7 @@ export class Props {
           it.grips[it.grips.length - 1].rel = this._propRT(it).invert().multiply(this._limbRT(k));
         }
       });
+      delete it.placed;
       // center: 棒を体の真ん中へすべらせる（両手は握ったまま、棒が手の中を通る）
       if (d.center && it.type === 'stick') {
         const ax = V(0, 1, 0).applyQuaternion(g.quaternion);
@@ -1190,7 +1205,8 @@ export class Props {
     const sgn = side === 'L' ? 1 : -1;
     const PC = f.origin.clone().addScaledVector(f.along, L * 0.9).addScaledVector(f.palmar, 0.02);
     // 手に持つ物をまだだれも持っていなければ、小物の方を手の中へ動かす（手は今の形のまま）
-    if (!it.grounded && !it.grips.length && !this._surface) {
+    // （ポーズの小物で、両手のあいだに置いた箱などは、置いた所のまま手の方を当てる）
+    if (!it.grounded && !it.grips.length && !this._surface && !it.placed) {
       const H = HANDLES[it.type] || HANDLES.stick;
       const sc = it.group.scale;
       if (H.k === 'pen') {
