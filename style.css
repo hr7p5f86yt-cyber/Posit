@@ -888,6 +888,43 @@ body.cqPage #lightBall, body.cqPage #lightPop { display: none; }
   text-overflow: ellipsis;
 }
 .cqRow select:focus { outline: none; border-color: var(--accent); }
+
+/* 1枚の時間・枚数: iPhone のタイマーのように指で回すホイール（1 行 36px、5 行ぶん見せる） */
+.cqWheelCaps {
+  display: grid; grid-template-columns: 2fr 24px 1fr; padding: 12px 0 0;
+  font-size: 12px; color: var(--muted); text-align: center;
+}
+.cqWheelCaps span:last-child { grid-column: 3; }
+.cqWheels {
+  position: relative; display: grid; grid-template-columns: 1fr 1fr 24px 1fr;
+  height: 180px; margin: 2px 0 10px;
+}
+.cqWheelBand {
+  position: absolute; left: 0; right: 0; top: 72px; height: 36px;
+  background: var(--fill); border-radius: 10px; pointer-events: none;
+}
+.cqWheelCol { position: relative; height: 180px; min-width: 0; }
+.cqWheel {
+  position: relative; z-index: 1; height: 180px;
+  overflow-y: scroll; -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
+  scroll-snap-type: y mandatory; scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 34%, #000 66%, transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 34%, #000 66%, transparent 100%);
+}
+.cqWheel::-webkit-scrollbar { display: none; }
+.cqWheel > .pad { height: 72px; }
+.cqWheel > .it {
+  height: 36px; line-height: 36px; scroll-snap-align: center; scroll-snap-stop: normal;
+  text-align: right; padding-right: 42%; cursor: pointer;
+  font-size: 22px; font-variant-numeric: tabular-nums; color: var(--muted);
+  -webkit-user-select: none; user-select: none;
+}
+.cqWheel > .it.on { color: var(--text); }
+.cqWheelUnit {
+  position: absolute; z-index: 2; top: 72px; height: 36px; line-height: 36px; left: 60%;
+  font-size: 15px; font-weight: 600; color: var(--text); pointer-events: none;
+}
+.cqWheelX { position: relative; z-index: 1; align-self: center; text-align: center; color: var(--muted); font-size: 15px; }
 .cqRow.toggle input { width: 24px; height: 24px; accent-color: var(--accent); flex: none; }
 .cqNote { font-size: 12px; color: var(--muted); line-height: 1.6; margin: 8px 4px 0; flex: none; }
 .cqGroup > .cqNote { margin: 0; padding: 0 0 12px; }

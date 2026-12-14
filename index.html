@@ -424,8 +424,15 @@
 
     <div class="cqHead">時間</div>
     <section class="cqGroup">
-      <label class="cqRow"><span class="lbl">1枚の時間</span><select id="cqSeconds"></select></label>
-      <label class="cqRow"><span class="lbl">枚数</span><select id="cqCounts"></select></label>
+      <div class="cqWheelCaps"><span>1枚の時間</span><span>枚数</span></div>
+      <div class="cqWheels">
+        <div class="cqWheelBand"></div>
+        <div class="cqWheelCol"><div class="cqWheel" id="cqWheelMin" aria-label="1枚の時間（分）"></div><span class="cqWheelUnit">分</span></div>
+        <div class="cqWheelCol"><div class="cqWheel" id="cqWheelSec" aria-label="1枚の時間（秒）"></div><span class="cqWheelUnit">秒</span></div>
+        <div class="cqWheelX">×</div>
+        <div class="cqWheelCol"><div class="cqWheel" id="cqWheelCount" aria-label="枚数"></div><span class="cqWheelUnit" id="cqCountUnit">枚</span></div>
+      </div>
+      <p class="cqNote" id="cqTotal"></p>
     </section>
 
     <div class="cqHead">お知らせ</div>

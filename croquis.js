@@ -1,8 +1,39 @@
 // croquis.js — 30秒ドローイング（クロッキー）の進行
 import { POSE_PRESETS } from './poses.js';
 
-export const CROQUIS_SECONDS = [30, 45, 60, 90, 120, 300];
-export const CROQUIS_COUNTS = [5, 10, 20, 0];   // 0 = 制限なし
+// v97: 1 枚の時間と枚数は、iPhone のタイマーのように指で回すホイールで選ぶ
+//   時間: 分（0〜60）と秒（0〜59）を別々に。いちばん短くて 5 秒
+//   枚数: 1〜100 枚と「∞（制限なし）」。0 = 制限なし
+export const CROQUIS_MIN_SECONDS = 5;
+export const CROQUIS_MAX_MINUTES = 60;
+export const CROQUIS_MAX_COUNT = 100;
+
+/** 保存してある秒数を確かめる（前の版の 30・45・60・90・120・300 もそのまま使える） */
+export function cleanCroquisSeconds(v) {
+  return Number.isInteger(v) && v >= CROQUIS_MIN_SECONDS && v <= CROQUIS_MAX_MINUTES * 60 + 59 ? v : 30;
+}
+/** 保存してある枚数を確かめる（前の版の 5・10・20・制限なし もそのまま使える） */
+export function cleanCroquisCount(v) {
+  return Number.isInteger(v) && v >= 0 && v <= CROQUIS_MAX_COUNT ? v : 10;
+}
+
+/** 秒数を「30秒」「1分30秒」「10分」のように書く */
+export function croquisTimeLabel(sec) {
+  const m = Math.floor(sec / 60), s = sec % 60;
+  if (!m) return `${s}秒`;
+  return s ? `${m}分${s}秒` : `${m}分`;
+}
+
+/** 合計の時間を「12分」「約 1時間5分」のように書く（枚数が制限なしなら null） */
+export function croquisTotalLabel(sec, count) {
+  if (!count) return null;
+  const total = sec * count;
+  if (total < 60) return `${total}秒`;
+  const min = Math.round(total / 60);
+  const h = Math.floor(min / 60), m = min % 60;
+  const t = h ? (m ? `${h}時間${m}分` : `${h}時間`) : `${m}分`;
+  return total % 60 ? `約 ${t}` : t;
+}
 
 export class CroquisSession {
   /**

@@ -3,7 +3,8 @@ import { Viewer, SLOTS, VIEW_MODES, MATERIAL_MODES, THREE_REVISION } from './vie
 import { JOINTS, JOINT_BY_KEY, JOINT_GROUPS, jointLabel } from './bones.js';
 import { POSE_CATEGORIES, POSE_PRESETS, POSE_HANDS, HAND_SHAPES, FACE_PRESETS, toSpec } from './poses.js';
 import { PoseHistory, relativeTime, HISTORY_LIMIT } from './history.js';
-import { CroquisSession, CROQUIS_SECONDS, CROQUIS_COUNTS } from './croquis.js';
+import { CroquisSession, CROQUIS_MIN_SECONDS, CROQUIS_MAX_MINUTES, CROQUIS_MAX_COUNT, cleanCroquisSeconds, cleanCroquisCount,
+  croquisTimeLabel, croquisTotalLabel } from './croquis.js';
 import { PROP_TYPES } from './props.js';
 import { CroquisScenes, STATUES, SOLIDS } from './croquisScenes.js';
 import { genHand, handArmSpec } from './handCroquis.js';
@@ -12,7 +13,7 @@ import { poseThumbSVG, thumbFromViewer } from './poseThumbs.js';
 import { REGIONS } from './anatomy.js';
 import * as THREE from 'three';
 
-export const BUILD = '2026-12-14a';
+export const BUILD = '2026-12-14b';
 
 const SAMPLE_URL = 'https://cdn.jsdelivr.net/gh/mrdoob/three.js@r169/examples/models/gltf/Xbot.glb';
 const SETTINGS_KEY = 'posit.settings.v1';
@@ -36,8 +37,8 @@ function loadSettings() {
   try {
     const s = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
     return {
-      seconds: CROQUIS_SECONDS.includes(s.seconds) ? s.seconds : 30,
-      count: CROQUIS_COUNTS.includes(s.count) ? s.count : 10,
+      seconds: cleanCroquisSeconds(s.seconds),
+      count: cleanCroquisCount(s.count),
       cqCats: Array.isArray(s.cqCats) ? s.cqCats : [],
       cqModel: s.cqModel || 'skin',
       cqFrame: s.cqFrame || 'full',
@@ -2134,7 +2135,8 @@ const croquis = new CroquisSession({
   },
   onTick: (remain, total) => {
     const sec = Math.max(0, Math.ceil(remain / 1000));
-    $('cqTime').textContent = String(sec);
+    // 1 分以上残っているときは「4:30」のように分と秒で出す（長い時間でも読みやすく）
+    $('cqTime').textContent = sec >= 60 ? `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}` : String(sec);
     $('cqTime').classList.toggle('warn', sec <= 5);
     if (settings.cqBeep && !croquis.paused && sec <= 3 && sec >= 1 && sec !== lastBeepSec) {
       lastBeepSec = sec;
@@ -2354,7 +2356,7 @@ function buildCqRecent() {
     head.className = 'cqRecHead';
     head.innerHTML = '<b></b><span></span>';
     head.querySelector('b').textContent = `${d.getMonth() + 1}/${d.getDate()} ${p2(d.getHours())}:${p2(d.getMinutes())}`;
-    head.querySelector('span').textContent = `${CQ_SUBJECT_NAME[rec.subject] || ''}・${rec.seconds} 秒 × ${rec.done} 枚`;
+    head.querySelector('span').textContent = `${CQ_SUBJECT_NAME[rec.subject] || ''}・${croquisTimeLabel(rec.seconds)} × ${rec.done} 枚`;
     const th = document.createElement('div');
     th.className = 'cqRecThumbs';
     for (const it of rec.items.slice(0, 4)) {
@@ -2403,7 +2405,7 @@ function cqLogImage() {
   g.fillStyle = '#e8eaee'; g.font = 'bold 24px -apple-system, "Hiragino Sans", sans-serif'; g.textBaseline = 'middle';
   g.fillText(`Posit クロッキー  ${d.getFullYear()}/${pad2(d.getMonth() + 1)}/${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`, pad, head / 2);
   g.fillStyle = '#9aa3b2'; g.font = '18px -apple-system, "Hiragino Sans", sans-serif'; g.textAlign = 'right';
-  if (lastCqInfo) g.fillText(`${lastCqInfo.seconds} 秒 × ${n} 枚`, c.width - pad, head / 2);
+  if (lastCqInfo) g.fillText(`${croquisTimeLabel(lastCqInfo.seconds)} × ${n} 枚`, c.width - pad, head / 2);
   g.textAlign = 'left';
   shots.forEach((s, i) => {
     const x = pad + (i % cols) * (cw + pad), y = head + Math.floor(i / cols) * (ch + cap + pad);
@@ -2640,6 +2642,110 @@ function buildSelect(id, options, cur, onPick) {
   };
 }
 
+// ---- 1 枚の時間と枚数のホイール（iPhone のタイマーのように指で回して選ぶ） --------
+const CQ_WHEEL_ROW = 36;   // 1 行の高さ（px）。style.css の .cqWheel と同じ
+let cqWheels = null;
+
+/** ホイールを 1 本作る。values: 並べる値、label: 値の書き方、onPick: 止まった所の値 */
+function makeCqWheel(el, values, label, onPick) {
+  el.innerHTML = '';
+  const pad = () => { const d = document.createElement('div'); d.className = 'pad'; return d; };
+  el.appendChild(pad());
+  values.forEach((v, i) => {
+    const d = document.createElement('div');
+    d.className = 'it';
+    d.textContent = label(v);
+    // 行を押しても、その値まで回る
+    d.addEventListener('click', () => el.scrollTo({ top: i * CQ_WHEEL_ROW, behavior: 'smooth' }));
+    el.appendChild(d);
+  });
+  el.appendChild(pad());
+  const w = { cur: null };
+  // 真ん中の帯に来た行だけ明るくする（回している間も）
+  const items = [...el.querySelectorAll('.it')];
+  let lit = -1, raf = 0;
+  const mark = i => {
+    if (i === lit) return;
+    if (items[lit]) items[lit].classList.remove('on');
+    if (items[i]) items[i].classList.add('on');
+    lit = i;
+  };
+  const place = () => {
+    const i = values.indexOf(w.cur);
+    if (i >= 0 && el.clientHeight && Math.round(el.scrollTop / CQ_WHEEL_ROW) !== i) el.scrollTop = i * CQ_WHEEL_ROW;
+    mark(i);
+  };
+  /** 値を合わせる（smooth: 回して見せる） */
+  w.set = (v, smooth) => {
+    if (values.indexOf(v) < 0) return;
+    w.cur = v;
+    if (smooth && el.clientHeight) el.scrollTo({ top: values.indexOf(v) * CQ_WHEEL_ROW, behavior: 'smooth' });
+    else place();
+  };
+  // 指を離して止まったら、その値に決める（慣性で回っている間は決めない）
+  let timer = null;
+  const settle = () => {
+    if (!el.clientHeight) return;
+    const i = Math.max(0, Math.min(values.length - 1, Math.round(el.scrollTop / CQ_WHEEL_ROW)));
+    mark(i);
+    if (values[i] !== w.cur) { w.cur = values[i]; onPick(values[i]); }
+  };
+  el.addEventListener('scroll', () => {
+    if (!raf) raf = requestAnimationFrame(() => {
+      raf = 0;
+      if (el.clientHeight) mark(Math.max(0, Math.min(values.length - 1, Math.round(el.scrollTop / CQ_WHEEL_ROW))));
+    });
+    clearTimeout(timer); timer = setTimeout(settle, 120);
+  }, { passive: true });
+  // 設定のページを開き直すと位置が先頭に戻ることがあるので、見えたときに合わせ直す
+  if (window.ResizeObserver) new ResizeObserver(() => { place(); settle(); }).observe(el);
+  return w;
+}
+
+function cqSetTime(sec) {
+  settings.seconds = Math.max(CROQUIS_MIN_SECONDS, sec);
+  saveSettings();
+  updateCqTotal();
+}
+
+function syncCqWheels() {
+  if (!cqWheels) {
+    const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
+    cqWheels = {
+      min: makeCqWheel($('cqWheelMin'), range(0, CROQUIS_MAX_MINUTES), String, m => {
+        let s = cqWheels.sec.cur || 0;
+        // 0 分 0〜4 秒にはしない（いちばん短くて 5 秒）
+        if (m * 60 + s < CROQUIS_MIN_SECONDS) { s = CROQUIS_MIN_SECONDS; cqWheels.sec.set(s, true); }
+        cqSetTime(m * 60 + s);
+      }),
+      sec: makeCqWheel($('cqWheelSec'), range(0, 59), String, s => {
+        const m = cqWheels.min.cur || 0;
+        if (m * 60 + s < CROQUIS_MIN_SECONDS) { cqWheels.sec.set(CROQUIS_MIN_SECONDS, true); s = CROQUIS_MIN_SECONDS; }
+        cqSetTime(m * 60 + s);
+      }),
+      // 「∞（制限なし）」はいちばん上
+      count: makeCqWheel($('cqWheelCount'), [0, ...range(1, CROQUIS_MAX_COUNT)], c => c === 0 ? '∞' : String(c), c => {
+        settings.count = c;
+        saveSettings();
+        updateCqTotal();
+      }),
+    };
+  }
+  const m = Math.min(CROQUIS_MAX_MINUTES, Math.floor(settings.seconds / 60));
+  cqWheels.min.set(m);
+  cqWheels.sec.set(settings.seconds - m * 60);
+  cqWheels.count.set(settings.count);
+  updateCqTotal();
+}
+
+function updateCqTotal() {
+  $('cqCountUnit').textContent = settings.count ? '枚' : '';
+  const total = croquisTotalLabel(settings.seconds, settings.count);
+  $('cqTotal').textContent = total
+    ? `${croquisTimeLabel(settings.seconds)} × ${settings.count} 枚、合計 ${total}`
+    : `${croquisTimeLabel(settings.seconds)} ずつ、「終了」を押すまで続けます`;
+}
+
 function buildCroquisChips() {
   const save = () => { saveSettings(); buildCroquisChips(); };
   buildSelect('cqSubject', CQ_SUBJECTS, settings.cqSubject, o => { settings.cqSubject = o.value; save(); });
@@ -2664,10 +2770,8 @@ function buildCroquisChips() {
   for (const id of ['cqModelRow', 'cqWireRow']) $(id).hidden = !pose && !hands;
   $('cqFrameRow').hidden = !pose;
 
-  buildSelect('cqSeconds', CROQUIS_SECONDS.map(s => ({ value: s, label: s >= 60 ? `${s / 60}分` : `${s}秒` })),
-    settings.seconds, o => { settings.seconds = o.value; save(); });
-  buildSelect('cqCounts', CROQUIS_COUNTS.map(c => ({ value: c, label: c === 0 ? '制限なし' : `${c}枚` })),
-    settings.count, o => { settings.count = o.value; save(); });
+  // 1 枚の時間と枚数はホイールで選ぶ（回している間に作り直さないよう、値だけ合わせる）
+  syncCqWheels();
   buildSelect('cqModel', VIEW_MODES.map(m => ({ value: m.key, label: m.name })),
     settings.cqModel, o => { settings.cqModel = o.value; save(); });
   buildSelect('cqFrame', FRAMES.map(f => ({ value: f.key, label: f.label })),
