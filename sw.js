@@ -1,5 +1,5 @@
 // sw.js — オフライン動作用のキャッシュ
-const CACHE = 'posit-v95';
+const CACHE = 'posit-v96';
 
 const SHELL = [
   './',

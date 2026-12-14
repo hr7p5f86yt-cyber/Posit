@@ -65,6 +65,7 @@ const TYPE = Object.fromEntries(PROP_TYPES.map(t => [t.key, t]));
 // 座面・天板などの高さ（h）を持つ物。「縦」で大きさを変えるときは、この高さを変える
 const H_TYPES = { chair: 0.45, stool: 0.45, bench: 0.43, sofa: 0.42, table: 0.72, pedestal: 0.6, bar: 1.1 };
 const SEAT_TYPES = new Set(['chair', 'stool', 'bench', 'sofa']);
+const SEAT_SINK = 0.015;   // 座面の縁に腿の裏が沈んでよい深さ（m。肉が押される分）
 
 // 手に持つ物の、持つ所（小物の座標）
 //   rod: 握る軸（c: 握る所・ax: 軸の向き → 親指の側）。down: 手の指の向き（hang: 真下）へ向ける向き / face: 手のひらの向きへ向ける向き / off: 握りこぶしの中心から手のひらの側へずらす
@@ -546,6 +547,7 @@ export class Props {
     this.v.scene.add(group);
     this.items.push(it);
     this._build(it);
+    if (sit) this._fitSeat(it);
     if (MESH_TYPES.has(type)) this._loadStatue(it);
     if (!T.grounded) { group.updateWorldMatrix(true, true); this._keepAboveFloor(it); }
     group.visible = !this.hidden;
@@ -580,6 +582,13 @@ export class Props {
       if (y < minY) minY = y;
     }
     if (!isFinite(minY)) return null;
+    // お尻のいちばん低い所（座骨の下）。浅く腰かけるときは、座面の前の縁をここに合わせる
+    let low = null;
+    for (let i = 0; i < c.total; i++) {
+      if (c.G[i] !== 0) continue;
+      const y = c.P[i * 3 + 1];
+      if (!low || y < low.y) low = { x: c.P[i * 3], y, z: c.P[i * 3 + 2] };
+    }
     // お尻・背中のいちばん後ろ（座面から背もたれの高さまで）。椅子の背もたれをこれより後ろにする
     let back = 0;
     for (let i = 0; i < c.total; i++) {
@@ -593,7 +602,44 @@ export class Props {
     const ctr = hp.clone().addScaledVector(fwd, 0.08);
     // 椅子（背もたれ付き）の中心: 背もたれの前の面（中心から 0.18 後ろ）がお尻・背中に入らない所まで下げる
     const cc = hp.clone().addScaledVector(fwd, Math.min(0.08, back + 0.175));
-    return { h: minY + 0.004, x: ctr.x, z: ctr.z, cx: cc.x, cz: cc.z };
+    return { h: minY + 0.004, x: ctr.x, z: ctr.z, cx: cc.x, cz: cc.z, fwd, low };
+  }
+
+  /**
+   * 座面の高さを、座面の真上にある体（お尻・腿・脚）のいちばん低い所に合わせる。
+   * 腰の下の広い範囲で測った高さのままだと、腿が下がっている（浅く腰かける・片足を床に下ろす）ときに
+   * 座面が腿の先の低さになり、お尻が座面から浮く。座面より下へ下りている脚（座面の縁より前）は数えない
+   */
+  _fitSeat(it) {
+    const v = this.v, slot = v.primarySlot, cf = v.contactFix;
+    const top = it.shapes && it.shapes[0];
+    if (!slot || !cf || !top || (top.k !== 'box' && top.k !== 'cyl')) return;
+    let c;
+    try { c = cf._prep(slot); v.scene.updateMatrixWorld(true); cf._read(c); } catch (e) { return; }
+    for (let pass = 0; pass < 3; pass++) {
+      const sh = it.shapes[0];
+      it.group.updateWorldMatrix(true, false);
+      const inv = it.group.matrixWorld.clone().invert(), q = V();
+      const yTop = sh.c[1] + (sh.k === 'box' ? sh.s[1] : sh.h) / 2;
+      let mn = Infinity, leg = Infinity;
+      for (let i = 0; i < c.total; i++) {
+        const g = c.G[i];
+        if (g === 6 || g === 7 || (g >= 2 && g <= 5)) continue;   // 腕・手は数えない（手は座面に置き直す）
+        q.set(c.P[i * 3], c.P[i * 3 + 1], c.P[i * 3 + 2]).applyMatrix4(inv);
+        const dx = q.x - sh.c[0], dz = q.z - sh.c[2];
+        const inside = sh.k === 'box' ? Math.abs(dx) < sh.s[0] / 2 - 0.005 && Math.abs(dz) < sh.s[2] / 2 - 0.005 : Math.hypot(dx, dz) < sh.r - 0.005;
+        if (!inside || q.y < yTop - 0.12) continue;
+        if (g <= 1) { if (q.y < mn) mn = q.y; } else if (q.y < leg) leg = q.y;
+      }
+      // お尻（胴）を座面に載せる。腿・脚は座面の縁で少し沈むのを許す（座面の縁に腿の裏が押される分）
+      if (isFinite(leg)) mn = Math.min(mn, leg + SEAT_SINK);
+      if (!isFinite(mn)) return;
+      const d = mn - yTop;
+      if (Math.abs(d) < 0.002) return;
+      if (it.type === 'box') it.params.size = Math.max(0.4, (yTop + d) / 0.4);
+      else it.params.h = Math.max(0.2, it.params.h + d);
+      this._build(it);
+    }
   }
 
   remove(it = this.selected) {
@@ -789,6 +835,15 @@ export class Props {
           if (d.type === 'box') it.params.size = Math.max(0.4, st.h / 0.4); else it.params.h = Math.max(0.2, st.h);
           const back = d.type === 'chair' && !d.yaw;   // 前向きの椅子は、背もたれがお尻に入らない所に
           g.position.set((back ? st.cx : st.x) + (d.shift ? d.shift[0] * mx : 0), 0, (back ? st.cz : st.z) + (d.shift ? d.shift[1] : 0));
+          // edge: 浅く腰かける。座面の前の縁を、お尻のいちばん低い所より edge (m) 前に置く（腿は縁から前へ下りる）
+          if (d.edge != null && st.low) {
+            this._build(it);
+            const sh = it.shapes[0];
+            const fl = st.fwd.clone().applyQuaternion(g.quaternion.clone().invert());
+            const half = sh.k === 'cyl' ? sh.r : Math.abs(fl.x) * sh.s[0] / 2 + Math.abs(fl.z) * sh.s[2] / 2;
+            const side = V(st.fwd.z, 0, -st.fwd.x);
+            g.position.set(st.low.x, 0, st.low.z).addScaledVector(st.fwd, d.edge - half).addScaledVector(side, d.shift ? d.shift[0] * mx : 0);
+          }
         }
       } else if (d.under) {
         const cs = d.under.map(k => this._contactOf(sw(k)).p);
@@ -834,6 +889,7 @@ export class Props {
         it.placed = true;
       }
       this._build(it);
+      if (d.seat) this._fitSeat(it);
       g.updateWorldMatrix(true, true);
       it.group.visible = true;
       const keys = (d.grips || []).map(sw).sort((a, b) => (/^foot/.test(b) ? 1 : 0) - (/^foot/.test(a) ? 1 : 0));
@@ -855,6 +911,13 @@ export class Props {
         }
       });
       delete it.placed;
+      // nudge: 手でつないだあと、小物だけを少しずらす（小物の向きで m）。手は今の所のまま、つなぎ直す
+      // （椅子の背もたれの上に手を置くとき、指の付け根を背もたれの向こうへ出して、指を縁に掛ける）
+      if (d.nudge) {
+        g.position.add(V(d.nudge[0] * mx, d.nudge[1], d.nudge[2]).applyQuaternion(g.quaternion));
+        g.updateWorldMatrix(true, true);
+        for (const gr of it.grips) gr.rel = this._propRT(it).invert().multiply(this._limbRT(gr.key));
+      }
       // center: 棒を体の真ん中へすべらせる（両手は握ったまま、棒が手の中を通る）
       if (d.center && it.type === 'stick') {
         const ax = V(0, 1, 0).applyQuaternion(g.quaternion);
