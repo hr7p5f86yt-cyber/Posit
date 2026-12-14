@@ -928,6 +928,9 @@ body.cqPage #lightBall, body.cqPage #lightPop { display: none; }
 .cqRow.toggle input { width: 24px; height: 24px; accent-color: var(--accent); flex: none; }
 .cqNote { font-size: 12px; color: var(--muted); line-height: 1.6; margin: 8px 4px 0; flex: none; }
 .cqGroup > .cqNote { margin: 0; padding: 0 0 12px; }
+/* 小物なしで出す: 入にしたときだけ、すぐ下に説明を出す（行と説明のあいだに線を引かない） */
+.cqGroup > #cqNoPropsRow:has(+ #cqNoPropsHint:not([hidden])) { border-bottom: 0; }
+.cqGroup > #cqNoPropsHint:not([hidden]) { border-top: 0; padding-top: 0; border-bottom: 1px solid var(--line-soft); }
 
 /* カテゴリ: 開くと選べる */
 details.cqMulti { display: block; }

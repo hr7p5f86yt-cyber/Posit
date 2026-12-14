@@ -13,7 +13,7 @@ import { poseThumbSVG, thumbFromViewer } from './poseThumbs.js';
 import { REGIONS } from './anatomy.js';
 import * as THREE from 'three';
 
-export const BUILD = '2026-12-14b';
+export const BUILD = '2026-12-14c';
 
 const SAMPLE_URL = 'https://cdn.jsdelivr.net/gh/mrdoob/three.js@r169/examples/models/gltf/Xbot.glb';
 const SETTINGS_KEY = 'posit.settings.v1';
@@ -57,6 +57,9 @@ function loadSettings() {
       cqBeep: s.cqBeep !== false,
       cqMirror: s.cqDefV66 ? s.cqMirror !== false : true,
       cqDefV66: true,
+      // v98: 小物なしで出す（ポーズに付いた椅子・壁・棒などを隠し、体だけを出題する）。
+      // 前の版では「ポーズに付いた小物も出す」を切っていればクロッキーでも小物が出なかったので、そのときは入から始める
+      cqNoProps: typeof s.cqNoProps === 'boolean' ? s.cqNoProps : s.poseProps === false,
       guideHeads: !!s.guideHeads,
       guideCenter: !!s.guideCenter,
       guideTilt: !!s.guideTilt,
@@ -88,7 +91,7 @@ function loadSettings() {
 function defaultSettings() {
   return { seconds: 30, count: 10, cqCats: [], cqModel: 'skin', cqFrame: 'full', cqWire: true, cqAngle: 'random',
     cqSide: 'random', cqBody: 'keep', cqHandShape: true, cqSubject: 'pose', cqPropMode: 'combo', cqHandHold: 'some', cqPlasterKind: 'all', lightBall: true, sheetStage: 1,
-    cqBeep: true, cqMirror: true, cqDefV66: true, guideHeads: false, guideCenter: false, guideTilt: false, guidePersp: false, persp: cleanPersp(null), drawMode: 'normal', drawSteps: 3, drawBias: 0, musclePal: false, rings: true, wireW: 1, wireA: 0.85, shotShadow: false, shotCrop: true, pull: true, poseProps: true, wireMode: 'mesh', wireDensity: 1, dots: false, dotsUser: false };
+    cqBeep: true, cqMirror: true, cqDefV66: true, cqNoProps: false, guideHeads: false, guideCenter: false, guideTilt: false, guidePersp: false, persp: cleanPersp(null), drawMode: 'normal', drawSteps: 3, drawBias: 0, musclePal: false, rings: true, wireW: 1, wireA: 0.85, shotShadow: false, shotCrop: true, pull: true, poseProps: true, wireMode: 'mesh', wireDensity: 1, dots: false, dotsUser: false };
 }
 function saveSettings() {
   try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch (e) { /* 続行 */ }
@@ -1930,6 +1933,7 @@ function cqViewState() {
     mm: viewer.lensMM || 40, part: viewer.partView, side: viewer.partSide,
     body: viewer.bodyType, view: viewer.viewMode, wire: !!viewer.wireOn,
     hands: { ...viewer.handShape }, spec: toSpec(viewer.allAngles()), mirror: !!cqMeta.mirror, light,
+    ...(cqSubject === 'pose' && settings.cqNoProps ? { noProps: true } : {}),
   };
 }
 /** 記録した見え方に合わせる（ポーズ・手だけ）。ポーズはもう当ててある前提で、体型・角度・手の形・見る範囲・カメラ・ライトを合わせる */
@@ -2121,7 +2125,10 @@ const croquis = new CroquisSession({
     let mirrored = false;
     if (settings.cqMirror && Math.random() < 0.5) { viewer.mirrorPose(); mirrored = true; }
     cqMeta.mirror = mirrored;
-    applyPoseProps(pose, mirrored);
+    // 小物なしで出すときも、いったん小物を置いて手・足を座面や壁に合わせてから、小物だけを片付ける
+    // （体の形は小物があるときと同じ。椅子に座るポーズは座った形のまま、何もない所に腰かけて見える）
+    viewer.props.applyPoseProps(pose.props, mirrored);
+    if (settings.cqNoProps) viewer.props.clearAuto();
     const hs = croquisHandShape();
     croquisAngle();
     history.add({ poseId: pose.id, name: pose.name + (cqMeta.mirror ? '（反転）' : ''), spec: cqMeta.mirror ? toSpec(viewer.allAngles()) : pose.spec });
@@ -2197,6 +2204,8 @@ function buildCqLog() {
       applyPose(p);
       // 描いたときに左右を反転していたら、小物も反転して付け直す
       if (vs && vs.mirror) { viewer.props.clearAuto(); viewer.applyPose(vs.spec); applyPoseProps(p, true); }
+      // 小物なしで描いたポーズは、呼び出すときも小物を出さない
+      if (vs && vs.noProps) viewer.props.clearAuto();
       applyCqView(vs);
     }, 'clRow', 'clPick ghost');
     row.querySelector('span').textContent = `${i + 1}. ${p.name}${lastCqViews[i] && lastCqViews[i].mirror ? '（反転）' : ''}`;
@@ -2611,6 +2620,10 @@ buildCqRecent();
 $('cqWire').addEventListener('change', e => { settings.cqWire = e.target.checked; saveSettings(); });
 $('cqHandShape').addEventListener('change', e => { settings.cqHandShape = e.target.checked; saveSettings(); });
 $('cqMirror').addEventListener('change', e => { settings.cqMirror = e.target.checked; saveSettings(); });
+$('cqNoProps').addEventListener('change', e => {
+  settings.cqNoProps = e.target.checked; saveSettings();
+  $('cqNoPropsHint').hidden = !settings.cqNoProps;
+});
 $('cqBeep').addEventListener('change', e => { settings.cqBeep = e.target.checked; saveSettings(); if (e.target.checked) unlockAudio(); });
 
 function buildChips(wrapId, options, isOn, onPick, cls) {
@@ -2786,6 +2799,8 @@ function buildCroquisChips() {
 
   $('cqWire').checked = settings.cqWire;
   $('cqMirror').checked = settings.cqMirror;
+  $('cqNoProps').checked = settings.cqNoProps;
+  $('cqNoPropsHint').hidden = !settings.cqNoProps;
   $('cqBeep').checked = settings.cqBeep;
 
   // カテゴリ（いくつでも選べる）: 開くと並ぶ。閉じているときは選んだ物の名前
